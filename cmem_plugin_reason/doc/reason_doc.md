@@ -95,7 +95,10 @@ inferences with which reasoner:
   property hierarchies.
 - **JFact** can miss subsumptions that HermiT finds: e.g. with a disjointness between complex
   class expressions, JFact 5.0.3 confirms `giraffe SubClassOf vegetarian` when asked directly, but
-  leaves it out of the class hierarchy it computes. Where it misses an equivalence between classes,
+  leaves it out of the class hierarchy it computes. It can also miss what follows from a domain
+  or range of a property chain's super-property: with `owl:Thing SubClassOf r some owl:Thing`,
+  `r o r SubPropertyOf t` and `ObjectPropertyDomain(t D)`, every individual is a `D`, which JFact
+  5.0.3 doesn't find. Where it misses an equivalence between classes,
   it places one below the other in an order that can change from run to run, so its results, and
   its running time, can vary between runs. It also lacks some reasoning that HermiT has: keys
   (`HasKey`), disjoint data properties and parts of datatype reasoning give no inferences or

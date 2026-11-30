@@ -62,6 +62,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 - Reason and Validate plugins: the documentation gives memory sizes for large datasets and how to
   set "Maximum RAM Percentage"; the Reason plugin documents how HermiT and JFact scale with the
   number of individuals and how ELK (EMR)'s memory grows.
+- Reason plugin documentation: the notes on JFact name a second kind of inference that JFact
+  5.0.3 misses, through a domain or range of a property chain's super-property.
 
 ### Removed
 
