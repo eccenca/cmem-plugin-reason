@@ -29,7 +29,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
-- updated template to v10.0.1 (uv instead of Poetry)
+- updated template to v10.2.1 (uv instead of Poetry)
 - Use eccenca-reasoner (OWLAPI 5, with versions of HermiT, JFact and ELK with fixes, see "Fixed")
   instead of ROBOT (OWLAPI 4)
 - Reason plugin: selecting an axiom generator that ELK doesn't support (e.g. "Individual
