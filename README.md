@@ -14,8 +14,10 @@ Perform reasoning tasks and validate OWL consistency.
 - Use [pre-commit](https://pre-commit.com/) to avoid errors before commit.
 - The plugin runs `cmem_plugin_reason/eccenca-reasoner.jar`, scanned together with its SBOM
   `eccenca-reasoner.cdx.json` in the project root. Neither is in git: copy both from an
-  eccenca-reasoner build of its `develop` branch, which uses HermiT 1.4.5.519 and JFact 5.0.3
-  from Maven Central; the documentation of the reasoners and the test fixtures assume it.
+  eccenca-reasoner build of its `feature/reasoner-forks` branch, which uses HermiT
+  1.4.6.519-eccenca.14, JFact 5.0.4-eccenca.14 and ELK 0.6.1-eccenca.1, forks of HermiT 1.4.5.519,
+  JFact 5.0.3 and ELK 0.6.0 with fixes; the documentation of the reasoners and the test fixtures
+  assume it.
 - Agent instructions and skills for this project are in `.claude/` - your own
   instructions belong in `CLAUDE.md`, which is never overwritten.
 - This repository was created with [this copier template](https://github.com/eccenca/cmem-plugin-template).
