@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
+- The package ships the SBOM of the reasoner jar (`cmem_plugin_reason/reasoner-orchestrator.cdx.json`) next to the jar, instead of keeping it in the project root for the Trivy scan alone. The jar is shaded, so the libraries in it that were published without Maven metadata are only named there, and whoever receives the jar - in the plugin package, in a Docker image - can scan what they run.
 - updated template to v10.2.1 (uv instead of Poetry)
 - Use reasoner-orchestrator (OWLAPI 5, with versions of HermiT, JFact and ELK with fixes, see
   "Fixed") instead of ROBOT (OWLAPI 4). Its jar and SBOM are release files of

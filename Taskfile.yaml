@@ -21,7 +21,7 @@ vars:
   SHA256_SHIM: >-
     sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; };
   REASONER_JAR: cmem_plugin_reason/reasoner-orchestrator.jar
-  REASONER_SBOM: reasoner-orchestrator.cdx.json
+  REASONER_SBOM: cmem_plugin_reason/reasoner-orchestrator.cdx.json
   # $package_dir is expanded by the shell, from the .copier-answers.env entry
   # that `dotenv` above loads. An exported package_dir of your own outranks that
   # entry, which the `package:exists` task below turns into a loud failure

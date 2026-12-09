@@ -179,4 +179,4 @@ artifacts
 # https://github.com/eccenca/reasoner-orchestrator, downloaded as README.md describes.
 # They are built elsewhere and must not be committed here.
 /cmem_plugin_reason/reasoner-orchestrator.jar
-/reasoner-orchestrator.cdx.json
+/cmem_plugin_reason/reasoner-orchestrator.cdx.json

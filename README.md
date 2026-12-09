@@ -12,9 +12,11 @@ Perform reasoning tasks and validate OWL consistency.
   instead, activate it with `source .venv/bin/activate` (`.venv\Scripts\activate` on Windows).
 - Commit `uv.lock`: the pipeline sets `UV_LOCKED`, so it fails without it.
 - Use [pre-commit](https://pre-commit.com/) to avoid errors before commit.
-- The plugin runs `cmem_plugin_reason/reasoner-orchestrator.jar`, scanned together with its SBOM
-  `reasoner-orchestrator.cdx.json` in the project root. Neither is in git; both are release files
-  of [reasoner-orchestrator](https://github.com/eccenca/reasoner-orchestrator) and need no token:
+- The plugin runs `cmem_plugin_reason/reasoner-orchestrator.jar`, and the package ships its SBOM
+  `cmem_plugin_reason/reasoner-orchestrator.cdx.json` next to it: the jar is shaded, so only the
+  SBOM says what is in it, and whoever receives the jar needs it to scan what they run. Neither
+  is in git; both are release files of
+  [reasoner-orchestrator](https://github.com/eccenca/reasoner-orchestrator) and need no token:
 
   ```shell
   task tool:reasoner

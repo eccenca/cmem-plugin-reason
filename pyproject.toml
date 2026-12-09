@@ -57,10 +57,16 @@ source = "uv-dynamic-versioning"
 # force-includes the readme, the license and .gitignore from the metadata, so
 # they need no entry here.
 only-include = ["cmem_plugin_reason"]
-artifacts = ["cmem_plugin_reason/reasoner-orchestrator.jar"]
+artifacts = [
+  "cmem_plugin_reason/reasoner-orchestrator.jar",
+  "cmem_plugin_reason/reasoner-orchestrator.cdx.json",
+]
 
 [tool.hatch.build.targets.wheel]
-artifacts = ["cmem_plugin_reason/reasoner-orchestrator.jar"]
+artifacts = [
+  "cmem_plugin_reason/reasoner-orchestrator.jar",
+  "cmem_plugin_reason/reasoner-orchestrator.cdx.json",
+]
 
 # Refuses to build when that artifact is missing, instead of leaving it out silently.
 [tool.hatch.build.hooks.custom]
