@@ -250,8 +250,12 @@ tasks:
     # `prepare` is deliberately not among these: `build` does not write into
     # dist/coverage, and it would race with `clean`, since Task runs deps in
     # parallel.
+    # `tool:reasoner` is: pyproject.toml names the jar as a build artifact, and
+    # hatchling leaves out a file that is not there, so a build without it gives
+    # a wheel of 36 kB that installs and then fails at run time.
     deps:
       - uv:install
+      - tool:reasoner
       - clean
     cmds:
       - uv build
