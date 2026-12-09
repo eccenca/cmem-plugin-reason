@@ -30,8 +30,11 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 ### Changed
 
 - updated template to v10.2.1 (uv instead of Poetry)
-- Use eccenca-reasoner (OWLAPI 5, with versions of HermiT, JFact and ELK with fixes, see "Fixed")
-  instead of ROBOT (OWLAPI 4)
+- Use reasoner-orchestrator (OWLAPI 5, with versions of HermiT, JFact and ELK with fixes, see
+  "Fixed") instead of ROBOT (OWLAPI 4). Its jar and SBOM are release files of
+  [reasoner-orchestrator](https://github.com/eccenca/reasoner-orchestrator), downloaded without a
+  token; `README.md` gives the commands. It was called eccenca-reasoner and lived on GitLab while
+  this was being written.
 - Reason plugin: selecting an axiom generator that ELK doesn't support (e.g. "Individual
   property assertions") with ELK or ELK (EMR) is an error naming the generators; such a
   generator used to give no result, with only a warning in the task log.

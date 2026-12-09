@@ -16,7 +16,7 @@ from cmem_plugin_reason.utils import (
     REASONER,
     TIMEOUT_EXIT_CODE,
     ReasonerCancelledError,
-    eccenca_reasoner,
+    reasoner_orchestrator,
     raise_on_error,
     run_process,
 )
@@ -48,7 +48,7 @@ def test_run_process_returns_the_output() -> None:
 
 
 @pytest.mark.parametrize(("timeout", "passed"), [(0, False), (5, True)])
-def test_eccenca_reasoner_passes_the_timeout(
+def test_reasoner_orchestrator_passes_the_timeout(
     monkeypatch: pytest.MonkeyPatch, timeout: int, passed: bool
 ) -> None:
     """--timeout goes to the jar only with a limit"""
@@ -59,14 +59,14 @@ def test_eccenca_reasoner_passes_the_timeout(
         return CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(utils, "run_process", run_process)
-    eccenca_reasoner(["reason", "--input", "in.nt"], 20, timeout)
+    reasoner_orchestrator(["reason", "--input", "in.nt"], 20, timeout)
     assert (calls[0][-2:] == ["--timeout", "5"]) is passed
 
 
 def test_raise_on_error_names_the_time_limit() -> None:
     """The jar's exit code for --timeout gives a clear error with the limit"""
     stderr = (
-        b"11:07:34.622 [eccenca-reasoner-timeout] ERROR c.e.reasoner.Watchdog -- Not finished "
+        b"11:07:34.622 [reasoner-orchestrator-timeout] ERROR c.e.r.o.Watchdog -- Not finished "
         b"within the time limit of 30 minutes (--timeout); stopped."
     )
     with pytest.raises(

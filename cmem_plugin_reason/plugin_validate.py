@@ -33,7 +33,7 @@ from cmem_plugin_reason.utils import (
     build_annotation_nt,
     cancel_workflow,
     create_xml_catalog_file,
-    eccenca_reasoner,
+    reasoner_orchestrator,
     get_graph_as_file,
     get_output_graph_label,
     is_valid_uri,
@@ -260,7 +260,7 @@ class ValidatePlugin(WorkflowPlugin):
             "--local-imports-only",
         ]
         try:
-            response = eccenca_reasoner(
+            response = reasoner_orchestrator(
                 cmd, self.max_ram_percentage, self.timeout, lambda: workflow_cancelled(self)
             )
         except ReasonerCancelledError:
@@ -333,7 +333,7 @@ class ValidatePlugin(WorkflowPlugin):
             if self.skolemize:
                 cmd += skolem_args(self.output_graph_iri)
         try:
-            response = eccenca_reasoner(
+            response = reasoner_orchestrator(
                 cmd, self.max_ram_percentage, self.timeout, lambda: workflow_cancelled(self)
             )
         except ReasonerCancelledError:

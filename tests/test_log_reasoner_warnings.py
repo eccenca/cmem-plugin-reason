@@ -11,10 +11,10 @@ WARNING = "Class inclusions may be incomplete because ontology satisfiability ca
 INCOMPLETENESS = "Potential incompleteness due to occurrences of HasKey"
 STDERR = "\n".join(
     [
-        "14:42:07.900 [main] INFO  c.e.r.ReasonCommand -- Loading ontology from data.nt",
+        "14:42:07.900 [main] INFO  c.e.r.o.ReasonCommand -- Loading ontology from data.nt",
         f"14:42:07.906 [main] WARN  o.s.e.r.c.Incompleteness -- {WARNING}",
         f"14:42:07.906 [main] INFO  o.s.e.r.c.Incompleteness -- {INCOMPLETENESS}",
-        "14:42:07.950 [main] INFO  c.e.r.ReasonCommand -- Done.",
+        "14:42:07.950 [main] INFO  c.e.r.o.ReasonCommand -- Done.",
         "not a log line",
     ]
 ).encode()

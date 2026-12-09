@@ -3,7 +3,7 @@
 Organized in four sections:
   1. RDF vocabulary (IRIs used in graph type filters and in the output-graph annotation).
   2. Shared across both plugins.
-  3. Generic reasoner (`eccenca-reasoner.jar`, bundled with this package).
+  3. Generic reasoner (`reasoner-orchestrator.jar`, bundled with this package).
   4. N-Triples output-graph annotation.
 """
 
@@ -305,10 +305,10 @@ def post_provenance(plugin: WorkflowPlugin) -> None:
 
 
 # ============================================================================
-# 3. Generic reasoner (eccenca-reasoner.jar, bundled)
+# 3. Generic reasoner (reasoner-orchestrator.jar, bundled)
 # ============================================================================
 
-REASONER = str(Path(__file__).parent / "eccenca-reasoner.jar")
+REASONER = str(Path(__file__).parent / "reasoner-orchestrator.jar")
 
 #: Name of the XML catalog file written by create_xml_catalog_file() and passed to the
 #: reasoner via --catalog, so that owl:imports are resolved to the locally fetched graphs.
@@ -363,9 +363,9 @@ def skolem_args(output_graph_iri: str) -> list[str]:
     ]
 
 
-#: Output of `java -jar eccenca-reasoner.jar --version`
+#: Output of `java -jar reasoner-orchestrator.jar --version`
 REASONER_VERSION_LINE = re.compile(
-    r"^eccenca-reasoner (?P<version>\S+) \(commit (?P<commit>\S+)\)$"
+    r"^reasoner-orchestrator (?P<version>\S+) \(commit (?P<commit>\S+)\)$"
 )
 
 #: A release version of the reasoner, e.g. 0.0.2 (not 0.0.3-develop-SNAPSHOT)
@@ -383,20 +383,20 @@ def get_reasoner_version(max_ram_percentage: int) -> tuple[str, str] | None:
     None if the jar can't report them: jars built before the --version option reject it, and
     jars built without git information report "unknown".
     """
-    response = eccenca_reasoner(["--version"], max_ram_percentage)
+    response = reasoner_orchestrator(["--version"], max_ram_percentage)
     match = REASONER_VERSION_LINE.match(response.stdout.decode().strip())
     if response.returncode != 0 or match is None or "unknown" in match.groups():
         return None
     return match["version"], match["commit"]
 
 
-def eccenca_reasoner(
+def reasoner_orchestrator(
     cmd: list[str],
     max_ram_percentage: int,
     timeout: int = 0,
     cancelled: Callable[[], bool] | None = None,
 ) -> CompletedProcess[bytes]:
-    """Run eccenca_reasoner.jar
+    """Run reasoner-orchestrator.jar
 
     With a timeout (minutes, 0 for none), the jar stops itself when the time is up, with
     TIMEOUT_EXIT_CODE. If cancelled() becomes true while it runs, e.g. because the workflow was

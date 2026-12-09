@@ -12,12 +12,21 @@ Perform reasoning tasks and validate OWL consistency.
   instead, activate it with `source .venv/bin/activate` (`.venv\Scripts\activate` on Windows).
 - Commit `uv.lock`: the pipeline sets `UV_LOCKED`, so it fails without it.
 - Use [pre-commit](https://pre-commit.com/) to avoid errors before commit.
-- The plugin runs `cmem_plugin_reason/eccenca-reasoner.jar`, scanned together with its SBOM
-  `eccenca-reasoner.cdx.json` in the project root. Neither is in git: copy both from an
-  eccenca-reasoner build of its `feature/reasoner-forks` branch, which uses HermiT
-  1.4.6.519-eccenca.14, JFact 5.0.4-eccenca.14 and ELK 0.6.1-eccenca.1, forks of HermiT 1.4.5.519,
-  JFact 5.0.3 and ELK 0.6.0 with fixes; the documentation of the reasoners and the test fixtures
-  assume it.
+- The plugin runs `cmem_plugin_reason/reasoner-orchestrator.jar`, scanned together with its SBOM
+  `reasoner-orchestrator.cdx.json` in the project root. Neither is in git; both are release files
+  of [reasoner-orchestrator](https://github.com/eccenca/reasoner-orchestrator) and need no token:
+
+  ```shell
+  version=v0.0.5
+  base=https://github.com/eccenca/reasoner-orchestrator/releases/download/$version
+  curl -sSfL -o cmem_plugin_reason/reasoner-orchestrator.jar $base/reasoner-orchestrator.jar
+  curl -sSfL -o reasoner-orchestrator.cdx.json $base/reasoner-orchestrator.cdx.json
+  ```
+
+  `v0.0.5` uses HermiT 1.4.6.519-eccenca.15, JFact 5.0.4-eccenca.15 and ELK 0.6.1-eccenca.2, forks
+  of HermiT 1.4.5.519, JFact 5.0.3 and ELK 0.6.0 with fixes; the documentation of the reasoners and
+  the test fixtures assume it. `java -jar cmem_plugin_reason/reasoner-orchestrator.jar --version`
+  names the version and the commit it was built from.
 - Agent instructions and skills for this project are in `.claude/` - your own
   instructions belong in `CLAUDE.md`, which is never overwritten.
 - This repository was created with [this copier template](https://github.com/eccenca/cmem-plugin-template).
