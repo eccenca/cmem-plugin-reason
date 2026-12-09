@@ -16,8 +16,8 @@ from cmem_plugin_reason.utils import (
     REASONER,
     TIMEOUT_EXIT_CODE,
     ReasonerCancelledError,
-    reasoner_orchestrator,
     raise_on_error,
+    reasoner_orchestrator,
     run_process,
 )
 
