@@ -41,7 +41,12 @@ whoever receives the jar needs it to scan what they run.
 - The task documentation (`cmem_plugin_reason/doc/*.md`) is what a user reads in Corporate
   Memory. It names the licenses of the reasoners and links the forks, because the LGPL of HermiT
   and JFact wants the source of a modified version to be reachable by whoever has the binary.
-- `task check:pytest`, `task check:trivy` and `task build` all depend on `tool:reasoner`, so
-  none of them can run against a missing or wrong jar.
+- `tool:reasoner`, `tool:reasoner:pins` and the variables they read are in
+  `TaskfileCustom.yaml`, because `Taskfile.yaml` belongs to the copier template. What could not
+  move there: `check:pytest`, `check:trivy` and `build` declare `tool:reasoner` among their
+  deps, so that none of them runs against a jar that is missing or from another release. A task
+  of the custom file cannot add a dependency to a templated task, and defining a templated name
+  there breaks the include instead of overriding it, so those three lines stay in the template
+  owned file and come back as a conflict at every `copier update`. Keep them.
 - The tests need Corporate Memory; `CMEM_BASE_URI` and `OAUTH_CLIENT_SECRET` come from the
   environment, and the pipeline takes them from the repository secrets.

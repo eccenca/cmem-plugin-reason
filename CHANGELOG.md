@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
+- The tasks of this project that fetch the reasoner (`tool:reasoner`, `tool:reasoner:pins`) and their variables are in `TaskfileCustom.yaml`, which the copier template does not render, instead of in `Taskfile.yaml`, which it does. The dependencies of `check:pytest`, `check:trivy` and `build` on the fetch task stay where they are: a task of the custom file cannot add one to a templated task.
 - The package ships the SBOM of the reasoner jar (`cmem_plugin_reason/reasoner-orchestrator.cdx.json`) next to the jar, instead of keeping it in the project root for the Trivy scan alone. The jar is shaded, so the libraries in it that were published without Maven metadata are only named there, and whoever receives the jar - in the plugin package, in a Docker image - can scan what they run.
 - updated template to v10.2.1 (uv instead of Poetry)
 - Use reasoner-orchestrator (OWLAPI 5, with versions of HermiT, JFact and ELK with fixes, see
