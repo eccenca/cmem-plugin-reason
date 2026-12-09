@@ -53,14 +53,14 @@ nodes.
 ### Reasoner
 
 The following reasoner options are supported:
-- [ELK](https://github.com/liveontologies/elk-reasoner) (elk), in a version with fixes for types of
+- [ELK](https://github.com/eccenca/elk-reasoner) (elk), eccenca's fork of ELK with fixes for types of
   individuals and with faster classification of ontologies with transitive properties and property
   chains
 - ELK wrapped in the geneontology `ExpressionMaterializingReasoner` (elk_emr), which additionally
   infers existential restrictions (`SubClassOf: R some C`) as superclasses
-- [HermiT](http://www.hermit-reasoner.com/) (hermit), in a version with fixes for wrong and missing
+- [HermiT](https://github.com/eccenca/hermit-reasoner) (hermit), eccenca's fork of HermiT with fixes for wrong and missing
   inferences and for its speed with many individuals and with ontologies without disjunctions
-- [JFact](https://github.com/owlcs/jfact) (jfact), in a version with fixes for wrong and missing
+- [JFact](https://github.com/eccenca/jfact) (jfact), eccenca's fork of JFact with fixes for wrong and missing
   inferences and for its speed with many individuals
 - [Structural Reasoner](http://owlcs.github.io/owlapi/apidocs_4/org/semanticweb/owlapi/reasoner/structural/StructuralReasoner.html) (structural)
 
@@ -292,3 +292,16 @@ If there are classes `Person`, `Student` and `Professor` as wells as the object 
 Person`.
 **Not supported by ELK or ELK (EMR).**
 The Structural Reasoner only uses asserted hierarchies, so it does not infer this.
+
+## Bundled reasoners and their licenses
+
+Reasoning runs in `reasoner-orchestrator.jar`, which is bundled with this plugin. It contains
+forks of the reasoners maintained by eccenca GmbH, whose source code and changelogs are public:
+
+- [ELK](https://github.com/eccenca/elk-reasoner) - Apache License 2.0
+- [HermiT](https://github.com/eccenca/hermit-reasoner) - GNU LGPL 3.0
+- [JFact](https://github.com/eccenca/jfact) - GNU LGPL 2.1
+
+The version in use is recorded in the provenance data of every output graph. The jar lists every
+bundled library with its version and license in `META-INF/THIRD-PARTY.txt`, and carries the
+license texts, with a note on where the source code of each is, in `META-INF/licenses/`.

@@ -76,8 +76,9 @@ blank nodes.
 ### Reasoner
 
 The following reasoner options are supported:
-- [HermiT](http://www.hermit-reasoner.com/) (hermit)
-- [JFact](https://github.com/owlcs/jfact) (jfact), in a version with fixes for wrong and missing
+- [HermiT](https://github.com/eccenca/hermit-reasoner) (hermit), eccenca's fork of HermiT with fixes
+  for wrong and missing inferences and for its speed with many individuals
+- [JFact](https://github.com/eccenca/jfact) (jfact), eccenca's fork of JFact with fixes for wrong and missing
   inferences and for its speed with many individuals
 
 Both are OWL 2 DL reasoners capable of generating explanations, which is what
@@ -104,3 +105,17 @@ mode _inconsistency_ to explain the inconsistency.
 ### Maximum explanations
 
 The maximum number of independent explanations (justifications) generated per inference.
+
+## Bundled reasoners and their licenses
+
+Reasoning runs in `reasoner-orchestrator.jar`, which is bundled with this plugin. It contains
+forks of three reasoners maintained by eccenca GmbH - this task uses HermiT and JFact - whose
+source code and changelogs are public:
+
+- [ELK](https://github.com/eccenca/elk-reasoner) - Apache License 2.0
+- [HermiT](https://github.com/eccenca/hermit-reasoner) - GNU LGPL 3.0
+- [JFact](https://github.com/eccenca/jfact) - GNU LGPL 2.1
+
+The version in use is recorded in the provenance data of every output graph. The jar lists every
+bundled library with its version and license in `META-INF/THIRD-PARTY.txt`, and carries the
+license texts, with a note on where the source code of each is, in `META-INF/licenses/`.
