@@ -50,6 +50,19 @@ jobs:
           python-version: '3.13'
           enable-cache: true
 
+      # The plugin runs this jar and trivy scans it together with its SBOM; both are release
+      # files of reasoner-orchestrator and are not in git. README.md gives the same commands.
+      - name: Fetch the reasoner and its SBOM
+        env:
+          VERSION: v0.0.5
+        run: |
+          base="https://github.com/eccenca/reasoner-orchestrator/releases/download/${VERSION}"
+          curl -sSfL -o cmem_plugin_reason/reasoner-orchestrator.jar \
+            "${base}/reasoner-orchestrator.jar"
+          curl -sSfL -o reasoner-orchestrator.cdx.json \
+            "${base}/reasoner-orchestrator.cdx.json"
+          java -jar cmem_plugin_reason/reasoner-orchestrator.jar --version
+
       - name: mypy
         run: |
           task check:mypy

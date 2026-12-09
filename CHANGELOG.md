@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- A test that builds a wheel and checks that the reasoner jar is in it, so that a package built without the reasoner it runs is noticed before it is installed. The pipeline downloads the jar and its SBOM from a release of reasoner-orchestrator, as `README.md` describes.
 - Reason and Validate plugins: advanced parameter "Timeout (minutes)". If the reasoner hasn't
   finished by then, the task stops with an error. By default (0) there is no limit, as before.
 - Reason plugin: axiom generator parameters "Same individuals (owl:sameAs)" and "Data property
