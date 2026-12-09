@@ -71,7 +71,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Fixed
 
-- Reason and Validate plugins: the bundled reasoner uses HermiT 1.4.6.519-eccenca.14, a version of
+- Reason and Validate plugins: the bundled reasoner uses HermiT 1.4.6.519-eccenca.15, a version of
   HermiT 1.4.5.519 with fixes:
   HermiT no longer gives individuals types that aren't entailed, or misses types, with results
   that varied between runs, no longer misses same individuals (`owl:sameAs`), and no longer fails
@@ -94,7 +94,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
   `rdf:XMLLiteral` values no longer lose attributes or characters outside the Basic Multilingual
   Plane (e.g. emoji). The bundled reasoner no longer contains Axiom and the libraries it needed,
   among them the old woodstox-core-asl and jaxen.
-- Reason and Validate plugins: the bundled reasoner uses JFact 5.0.4-eccenca.14, a version of JFact
+- Reason and Validate plugins: the bundled reasoner uses JFact 5.0.4-eccenca.15, a version of JFact
   5.0.3 with fixes:
   JFact no longer misses subsumptions and equivalences (e.g. `giraffe SubClassOf vegetarian`, or
   what follows from a domain or range of a property chain's super-property), infers wrong
@@ -111,7 +111,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
   consistent when individuals are merged or linked to themselves, no longer misses property
   characteristics, property values or disjoint classes, and no longer runs out of memory or
   searches without end on some ontologies with individuals in class expressions.
-- Reason plugin: the bundled reasoner uses ELK 0.6.1-eccenca.1, a version of ELK 0.6.0 with fixes,
+- Reason plugin: the bundled reasoner uses ELK 0.6.1-eccenca.2, a version of ELK 0.6.0 with fixes,
   for ELK and ELK (EMR): an individual equal to a class (`C EquivalentTo {a}`) now has `C` as its
   type, not only the superclasses of `C`, and the task no longer fails ("InstanceTaxonomyComputation
   did not add all individuals to the taxonomy") when `owl:Thing` is equal to an individual (e.g.
