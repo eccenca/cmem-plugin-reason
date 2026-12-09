@@ -62,6 +62,10 @@ artifacts = ["cmem_plugin_reason/reasoner-orchestrator.jar"]
 [tool.hatch.build.targets.wheel]
 artifacts = ["cmem_plugin_reason/reasoner-orchestrator.jar"]
 
+# Refuses to build when that artifact is missing, instead of leaving it out silently.
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
+
 [tool.uv-dynamic-versioning]
 vcs = "git"
 bump = true
