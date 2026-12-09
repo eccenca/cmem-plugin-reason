@@ -49,11 +49,18 @@ build-backend = "hatchling.build"
 [tool.hatch.version]
 source = "uv-dynamic-versioning"
 
+# The reasoner jar is a release file of reasoner-orchestrator, not source, so it is in
+# .gitignore - and hatchling leaves out what the VCS ignores unless it is named here.
+# Without these entries the package is built without the reasoner it runs.
 [tool.hatch.build.targets.sdist]
 # The sdist ships the package directory and nothing else. hatchling
 # force-includes the readme, the license and .gitignore from the metadata, so
 # they need no entry here.
 only-include = ["cmem_plugin_reason"]
+artifacts = ["cmem_plugin_reason/reasoner-orchestrator.jar"]
+
+[tool.hatch.build.targets.wheel]
+artifacts = ["cmem_plugin_reason/reasoner-orchestrator.jar"]
 
 [tool.uv-dynamic-versioning]
 vcs = "git"
