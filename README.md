@@ -21,8 +21,10 @@ Perform reasoning tasks and validate OWL consistency.
   ```
 
   `task check` and `task check:trivy` run it themselves, and it does nothing when the files of
-  the release named by `REASONER_VERSION` in `Taskfile.yaml` are already there. Bump that one
-  variable to move to another release.
+  the release named by `REASONER_VERSION` in `Taskfile.yaml` are already there, with the
+  checksums pinned next to it. To move to another release, copy the three lines that
+  `task tool:reasoner:pins` prints (`VERSION=v0.0.6` for one that is not the latest) into those
+  variables.
 
   `v0.0.5` uses HermiT 1.4.6.519-eccenca.15, JFact 5.0.4-eccenca.15 and ELK 0.6.1-eccenca.2, forks
   of HermiT 1.4.5.519, JFact 5.0.3 and ELK 0.6.0 with fixes; the documentation of the reasoners and

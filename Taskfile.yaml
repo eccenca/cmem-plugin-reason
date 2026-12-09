@@ -67,6 +67,29 @@ tasks:
           check, an empty value dropped the package from every command line and
           the checks passed having looked at nothing but tests.
 
+  tool:reasoner:pins:
+    desc: Print the Taskfile variables of a reasoner release (VERSION=v0.0.6, default the latest)
+    silent: true
+    vars:
+      VERSION: '{{.VERSION | default "latest"}}'
+    cmds:
+      # The release page of GitHub gives the checksums of its files; this reads the same ones
+      # from its API, so that a bump of the reasoner is a copy of three lines into the variables
+      # above. The repository is public, so the API needs no token.
+      - |
+        set -eu
+        api=https://api.github.com/repos/eccenca/reasoner-orchestrator/releases
+        {{if eq .VERSION "latest"}}url=$api/latest{{else}}url=$api/tags/{{.VERSION}}{{end}}
+        curl -sSfL "$url" | python3 -c "
+        import json, sys
+        release = json.load(sys.stdin)
+        digests = {a['name']: (a.get('digest') or '').removeprefix('sha256:') for a in release['assets']}
+        print('  REASONER_VERSION:', release['tag_name'])
+        for name, var in (('reasoner-orchestrator.jar', 'REASONER_JAR_SHA256'),
+                          ('reasoner-orchestrator.cdx.json', 'REASONER_SBOM_SHA256')):
+            print('  ' + var + ':', digests.get(name) or 'MISSING, the release gives no digest')
+        "
+
   tool:reasoner:
     desc: Fetch the reasoner jar and its SBOM from their release
     # Release files of another repository, not in git: they are fetched, not built. The status
