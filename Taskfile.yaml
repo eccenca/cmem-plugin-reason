@@ -11,6 +11,15 @@ vars:
   # The release of https://github.com/eccenca/reasoner-orchestrator whose jar this plugin runs
   # and bundles. Bump it here; `task tool:reasoner` then fetches the new files.
   REASONER_VERSION: v0.0.5
+  # SHA-256 of the two files of that release, which the release page of GitHub also gives.
+  # Update them together with REASONER_VERSION: the jar is shipped to customers, and a release
+  # file can be replaced under the same name and version.
+  REASONER_JAR_SHA256: 330ac72752eafe11c567cc2389327506ff05669a0c55f9075e45e2568bdc2074
+  REASONER_SBOM_SHA256: 61f672a2a80d9485ea53768429a5a104b8dc233df65effe96e5de086b7a9f7cd
+  # sha256sum where it exists, shasum otherwise; both print "<hash>  <file>", of which only
+  # the hash is taken, because the sha256sum of macOS cannot read a list of checksums
+  SHA256_SHIM: >-
+    sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; };
   REASONER_JAR: cmem_plugin_reason/reasoner-orchestrator.jar
   REASONER_SBOM: reasoner-orchestrator.cdx.json
   # $package_dir is expanded by the shell, from the .copier-answers.env entry
@@ -61,23 +70,28 @@ tasks:
   tool:reasoner:
     desc: Fetch the reasoner jar and its SBOM from their release
     # Release files of another repository, not in git: they are fetched, not built. The status
-    # check keeps the download to the first run and to a bump of REASONER_VERSION.
+    # check holds only while both files are those of REASONER_VERSION, so a bump of the version
+    # or of a checksum fetches them again, and a file that was replaced or truncated is not used.
     status:
-      - test -f {{.REASONER_JAR}} -a -f {{.REASONER_SBOM}}
-      - >
-        java -jar {{.REASONER_JAR}} --version
-        | grep -qF "reasoner-orchestrator {{.REASONER_VERSION | trimPrefix "v"}} "
+      - |
+        set -eu
+        {{.SHA256_SHIM}}
+        test "$(sha256 {{.REASONER_JAR}})" = '{{.REASONER_JAR_SHA256}}'
+        test "$(sha256 {{.REASONER_SBOM}})" = '{{.REASONER_SBOM_SHA256}}'
     cmds:
-      - >
-        curl -sSfL -o {{.REASONER_JAR}}
-        https://github.com/eccenca/reasoner-orchestrator/releases/download/{{.REASONER_VERSION}}/reasoner-orchestrator.jar
-      - >
-        curl -sSfL -o {{.REASONER_SBOM}}
-        https://github.com/eccenca/reasoner-orchestrator/releases/download/{{.REASONER_VERSION}}/reasoner-orchestrator.cdx.json
-      # fail here, not inside a test or a scan, if the download gave something else
-      - >
-        java -jar {{.REASONER_JAR}} --version
-        | grep -F "reasoner-orchestrator {{.REASONER_VERSION | trimPrefix "v"}} "
+      - |
+        set -eu
+        {{.SHA256_SHIM}}
+        verify() {
+          actual=$(sha256 "$1")
+          [ "$actual" = "$2" ] || { echo "$1: expected $2, got $actual" >&2; exit 1; }
+        }
+        url=https://github.com/eccenca/reasoner-orchestrator/releases/download/{{.REASONER_VERSION}}
+        curl -sSfL -o {{.REASONER_JAR}} "$url/reasoner-orchestrator.jar"
+        curl -sSfL -o {{.REASONER_SBOM}} "$url/reasoner-orchestrator.cdx.json"
+        # fail here, not inside a test, a scan or a package, if a file is not the one released
+        verify {{.REASONER_JAR}} '{{.REASONER_JAR_SHA256}}'
+        verify {{.REASONER_SBOM}} '{{.REASONER_SBOM_SHA256}}'
 
   prepare:
     internal: true
