@@ -8,6 +8,11 @@ version: '3'
 dotenv: ['.copier-answers.env', '.env']
 
 vars:
+  # The release of https://github.com/eccenca/reasoner-orchestrator whose jar this plugin runs
+  # and bundles. Bump it here; `task tool:reasoner` then fetches the new files.
+  REASONER_VERSION: v0.0.5
+  REASONER_JAR: cmem_plugin_reason/reasoner-orchestrator.jar
+  REASONER_SBOM: reasoner-orchestrator.cdx.json
   # $package_dir is expanded by the shell, from the .copier-answers.env entry
   # that `dotenv` above loads. An exported package_dir of your own outranks that
   # entry, which the `package:exists` task below turns into a loud failure
@@ -52,6 +57,27 @@ tasks:
           of your own silently outranks that entry - unset it. Without this
           check, an empty value dropped the package from every command line and
           the checks passed having looked at nothing but tests.
+
+  tool:reasoner:
+    desc: Fetch the reasoner jar and its SBOM from their release
+    # Release files of another repository, not in git: they are fetched, not built. The status
+    # check keeps the download to the first run and to a bump of REASONER_VERSION.
+    status:
+      - test -f {{.REASONER_JAR}} -a -f {{.REASONER_SBOM}}
+      - >
+        java -jar {{.REASONER_JAR}} --version
+        | grep -qF "reasoner-orchestrator {{.REASONER_VERSION | trimPrefix "v"}} "
+    cmds:
+      - >
+        curl -sSfL -o {{.REASONER_JAR}}
+        https://github.com/eccenca/reasoner-orchestrator/releases/download/{{.REASONER_VERSION}}/reasoner-orchestrator.jar
+      - >
+        curl -sSfL -o {{.REASONER_SBOM}}
+        https://github.com/eccenca/reasoner-orchestrator/releases/download/{{.REASONER_VERSION}}/reasoner-orchestrator.cdx.json
+      # fail here, not inside a test or a scan, if the download gave something else
+      - >
+        java -jar {{.REASONER_JAR}} --version
+        | grep -F "reasoner-orchestrator {{.REASONER_VERSION | trimPrefix "v"}} "
 
   prepare:
     internal: true
@@ -122,6 +148,7 @@ tasks:
     platforms: [darwin, linux, windows]
     deps:
       - prepare
+      - tool:reasoner
     cmds:
       # --memray is not used on windows
       - platforms: [windows]
@@ -163,6 +190,7 @@ tasks:
     desc: Scan the dependencies, reasoner-orchestrator.jar and its SBOM for vulnerabilities using Trivy
     deps:
       - prepare
+      - tool:reasoner
     cmds:
       # .claude/ is skipped because a git worktree created there is a second
       # checkout inside the repository, whose lock file is scanned as if it
@@ -181,7 +209,7 @@ tasks:
         uv run trivy rootfs
         --scanners vuln
         --exit-code 1
-        cmem_plugin_reason/reasoner-orchestrator.jar
+        {{.REASONER_JAR}}
       # reasoner-orchestrator.jar is a shaded jar: libraries without Maven metadata (e.g.
       # trove4j, xz, woodstox-core-asl) are invisible to the jar scan.
       # reasoner-orchestrator.cdx.json is the CycloneDX SBOM that the reasoner-orchestrator build
@@ -189,7 +217,7 @@ tasks:
       - >
         uv run trivy sbom
         --exit-code 1
-        reasoner-orchestrator.cdx.json
+        {{.REASONER_SBOM}}
 
   check:deptry:
     desc: Complain about unused or missing dependencies

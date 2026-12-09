@@ -17,11 +17,12 @@ Perform reasoning tasks and validate OWL consistency.
   of [reasoner-orchestrator](https://github.com/eccenca/reasoner-orchestrator) and need no token:
 
   ```shell
-  version=v0.0.5
-  base=https://github.com/eccenca/reasoner-orchestrator/releases/download/$version
-  curl -sSfL -o cmem_plugin_reason/reasoner-orchestrator.jar $base/reasoner-orchestrator.jar
-  curl -sSfL -o reasoner-orchestrator.cdx.json $base/reasoner-orchestrator.cdx.json
+  task tool:reasoner
   ```
+
+  `task check` and `task check:trivy` run it themselves, and it does nothing when the files of
+  the release named by `REASONER_VERSION` in `Taskfile.yaml` are already there. Bump that one
+  variable to move to another release.
 
   `v0.0.5` uses HermiT 1.4.6.519-eccenca.15, JFact 5.0.4-eccenca.15 and ELK 0.6.1-eccenca.2, forks
   of HermiT 1.4.5.519, JFact 5.0.3 and ELK 0.6.0 with fixes; the documentation of the reasoners and
