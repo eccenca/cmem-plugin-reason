@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Added
 
+- `CLAUDE.md`, the notes an agent needs beside `README.md`: the five repositories the reasoners travel through, how the jar and its SBOM get here, and what the build hook and the pinned checksums are for.
 - A build hook (`hatch_build.py`) that stops a build whose target declares an artifact that is not in the source tree. The reasoner jar is such an artifact, and hatchling leaves out one that is missing, so the package was built without the reasoner it runs.
 - Reason and Validate plugins: the documentation names the reasoners' licenses and links the repositories of the forks, where their source code is, as the LGPL of HermiT and JFact requires. The reasoner options linked the upstream projects, whose code is not what runs.
 - A test that builds a wheel and checks that the reasoner jar is in it, so that a package built without the reasoner it runs is noticed before it is installed.
