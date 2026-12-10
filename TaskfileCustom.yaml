@@ -9,6 +9,13 @@
 version: '3'
 
 vars:
+  # The template runs these before `build`, `check:pytest` and `check:trivy`, so that none of
+  # them sees a jar that is missing or from another release. They replace the `deps` entries
+  # this project used to add to `Taskfile.yaml`, which it does not own.
+  BEFORE_BUILD_TASKS: tool:reasoner
+  BEFORE_CHECK_PYTEST_TASKS: tool:reasoner
+  BEFORE_CHECK_TRIVY_TASKS: tool:reasoner
+
   # The release of https://github.com/eccenca/reasoner-orchestrator whose jar this plugin runs
   # and bundles. Bump it here; `task tool:reasoner` then fetches the new files.
   REASONER_VERSION: v0.0.5

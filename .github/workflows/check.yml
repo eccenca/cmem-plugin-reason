@@ -45,16 +45,10 @@ jobs:
         uses: arduino/setup-task@v3
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: '3.13'
           enable-cache: true
-
-      # The plugin runs this jar and trivy scans it together with its SBOM; both are release
-      # files of reasoner-orchestrator and are not in git. The version is REASONER_VERSION in
-      # Taskfile.yaml, so the pipeline and a developer fetch the same one.
-      - name: Fetch the reasoner and its SBOM
-        run: task tool:reasoner
 
       - name: mypy
         run: |

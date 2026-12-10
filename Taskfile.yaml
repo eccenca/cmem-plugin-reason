@@ -14,6 +14,22 @@ vars:
   # instead of a check that quietly looks at nothing.
   PACKAGE: $package_dir
   DIST_DIR: dist
+  # Hooks for TaskfileCustom.yaml: a space separated list of task names to run
+  # before the templated task of that name. A custom file cannot add a `deps`
+  # entry to a task defined here, and redefining the task collides with it, so
+  # this is how a project orders its own work in front of one - fetching a
+  # pinned artifact a build or a test needs is the case it exists for. Task
+  # merges global vars into one set before anything runs, and an included
+  # file's value wins over the entrypoint's, so setting one of these in
+  # TaskfileCustom.yaml is enough.
+  #
+  # The value is spliced into a shell command, so it must name tasks and
+  # nothing else. There is no guard on that: anyone who can set it can already
+  # write commands directly into TaskfileCustom.yaml, and a shell side check
+  # would not survive the windows branch of check:pytest.
+  BEFORE_BUILD_TASKS: ''
+  BEFORE_CHECK_PYTEST_TASKS: ''
+  BEFORE_CHECK_TRIVY_TASKS: ''
 
 includes:
   custom:
@@ -122,8 +138,11 @@ tasks:
     platforms: [darwin, linux, windows]
     deps:
       - prepare
-      - tool:reasoner
     cmds:
+      # silent, so the no-op branch does not print a bare `true` on every run;
+      # the hooked tasks still echo their own commands
+      - cmd: '{{if .BEFORE_CHECK_PYTEST_TASKS}}task {{.BEFORE_CHECK_PYTEST_TASKS}}{{else}}true{{end}}'
+        silent: true
       # --memray is not used on windows
       - platforms: [windows]
         cmd: >
@@ -164,8 +183,11 @@ tasks:
     desc: Scan the dependencies, reasoner-orchestrator.jar and its SBOM for vulnerabilities using Trivy
     deps:
       - prepare
-      - tool:reasoner
     cmds:
+      # silent, so the no-op branch does not print a bare `true` on every run;
+      # the hooked tasks still echo their own commands
+      - cmd: '{{if .BEFORE_CHECK_TRIVY_TASKS}}task {{.BEFORE_CHECK_TRIVY_TASKS}}{{else}}true{{end}}'
+        silent: true
       # .claude/ is skipped because a git worktree created there is a second
       # checkout inside the repository, whose lock file is scanned as if it
       # were this one - on an older branch, with older findings. .uv-cache is
@@ -224,14 +246,14 @@ tasks:
     # `prepare` is deliberately not among these: `build` does not write into
     # dist/coverage, and it would race with `clean`, since Task runs deps in
     # parallel.
-    # `tool:reasoner` is: pyproject.toml names the jar as a build artifact, and
-    # hatchling leaves out a file that is not there, so a build without it gives
-    # a wheel of 36 kB that installs and then fails at run time.
     deps:
       - uv:install
-      - tool:reasoner
       - clean
     cmds:
+      # silent, so the no-op branch does not print a bare `true` on every run;
+      # the hooked tasks still echo their own commands
+      - cmd: '{{if .BEFORE_BUILD_TASKS}}task {{.BEFORE_BUILD_TASKS}}{{else}}true{{end}}'
+        silent: true
       - uv build
       - >
         uv export --no-dev --no-emit-project
