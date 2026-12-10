@@ -72,6 +72,12 @@ artifacts = [
 [tool.hatch.build.hooks.custom]
 path = "hatch_build.py"
 
+# `hatch_build.py` imports hatchling, which is a build dependency: it is in the `requires` of
+# [build-system] above and is there whenever the hook runs. deptry reads the dependencies of the
+# project only, so it reports it as missing.
+[tool.deptry.per_rule_ignores]
+DEP001 = ["hatchling"]
+
 [tool.uv-dynamic-versioning]
 vcs = "git"
 bump = true
