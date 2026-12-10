@@ -1,8 +1,8 @@
 # Working in this project
 
 `README.md` describes the plugin and how to build it, and the copier template adds its own rules
-under `.claude/rules/` (on `main`; this branch gets them when it merges). This file is what an
-agent needs on top of both, and the template never writes it.
+under `.claude/rules/`. This file is what an agent needs on top of both, and the template never
+writes it.
 
 ## Where this fits
 
