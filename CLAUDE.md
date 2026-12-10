@@ -43,9 +43,10 @@ whoever receives the jar needs it to scan what they run.
   and JFact wants the source of a modified version to be reachable by whoever has the binary.
 - `tool:reasoner`, `tool:reasoner:pins` and the variables they read are in
   `TaskfileCustom.yaml`, because `Taskfile.yaml` belongs to the copier template.
-  `BEFORE_BUILD_TASKS`, `BEFORE_CHECK_PYTEST_TASKS` and `BEFORE_CHECK_TRIVY_TASKS` are set there
-  to `tool:reasoner`, so the template runs it before `build`, `check:pytest` and `check:trivy`
-  and none of them sees a jar that is missing or from another release. The template added those
+  `BEFORE_BUILD_TASKS` and `BEFORE_CHECK_PYTEST_TASKS` are set there to `tool:reasoner` and
+  `BEFORE_CHECK_TRIVY_TASKS` to `check:trivy:reasoner`, which scans the jar and its SBOM and
+  fetches them first, so no task sees a jar that is missing or from another release.
+  `Taskfile.yaml` is byte for byte the file the template renders. The template added those
   hooks in 10.3.0 for this; before that the project edited the deps of those tasks in
   `Taskfile.yaml`, and the edit came back as a conflict at every update.
 - The tests need Corporate Memory; `CMEM_BASE_URI` and `OAUTH_CLIENT_SECRET` come from the

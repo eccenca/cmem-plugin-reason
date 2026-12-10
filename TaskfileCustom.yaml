@@ -14,7 +14,7 @@ vars:
   # this project used to add to `Taskfile.yaml`, which it does not own.
   BEFORE_BUILD_TASKS: tool:reasoner
   BEFORE_CHECK_PYTEST_TASKS: tool:reasoner
-  BEFORE_CHECK_TRIVY_TASKS: tool:reasoner
+  BEFORE_CHECK_TRIVY_TASKS: check:trivy:reasoner
 
   # The release of https://github.com/eccenca/reasoner-orchestrator whose jar this plugin runs
   # and bundles. Bump it here; `task tool:reasoner` then fetches the new files.
@@ -32,6 +32,27 @@ vars:
   REASONER_SBOM: cmem_plugin_reason/reasoner-orchestrator.cdx.json
 
 tasks:
+
+  check:trivy:reasoner:
+    desc: Scan the reasoner jar and its SBOM for vulnerabilities using Trivy
+    # Hooked in front of the templated check:trivy, which scans the dependencies of this
+    # project; these two scan what the jar brings. It fetches the jar first, so the scan cannot
+    # read one that is missing or from another release.
+    deps:
+      - tool:reasoner
+    cmds:
+      - >
+        uv run trivy rootfs
+        --scanners vuln
+        --exit-code 1
+        {{.REASONER_JAR}}
+      # The jar is shaded: libraries published without Maven metadata (e.g. trove4j, xz,
+      # woodstox-core-asl) are invisible to the scan above. The SBOM, which the
+      # reasoner-orchestrator build generated for the same jar, lists all of them.
+      - >
+        uv run trivy sbom
+        --exit-code 1
+        {{.REASONER_SBOM}}
 
   tool:reasoner:pins:
     desc: Print the Taskfile variables of a reasoner release (VERSION=v0.0.6, default the latest)

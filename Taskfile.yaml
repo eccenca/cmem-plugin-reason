@@ -180,7 +180,7 @@ tasks:
       JUNIT_FILE: ./{{.DIST_DIR}}/junit-mypy.xml
 
   check:trivy:
-    desc: Scan the dependencies, reasoner-orchestrator.jar and its SBOM for vulnerabilities using Trivy
+    desc: Scan for vulnerabilities using Trivy
     deps:
       - prepare
     cmds:
@@ -201,19 +201,6 @@ tasks:
         --skip-dirs .uv-cache
         --exit-code 1
         .
-      - >
-        uv run trivy rootfs
-        --scanners vuln
-        --exit-code 1
-        {{.REASONER_JAR}}
-      # reasoner-orchestrator.jar is a shaded jar: libraries without Maven metadata (e.g.
-      # trove4j, xz, woodstox-core-asl) are invisible to the jar scan.
-      # reasoner-orchestrator.cdx.json is the CycloneDX SBOM that the reasoner-orchestrator build
-      # generated for the same jar, and lists all bundled libraries.
-      - >
-        uv run trivy sbom
-        --exit-code 1
-        {{.REASONER_SBOM}}
 
   check:deptry:
     desc: Complain about unused or missing dependencies
