@@ -14,8 +14,14 @@ class CustomBuildHook(BuildHookInterface):
     """The hook of this package, the only subclass of `BuildHookInterface` in this file"""
 
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:  # noqa: ARG002
-        """Run before the build; the arguments belong to the interface and are not needed here"""
-        self.check_artifacts()
+        """Run before the build, unless it is an editable one.
+
+        `uv sync` installs this project editable, which links the source tree and packages no
+        artifact, so the checks below would fail a plain `task check:mypy` before anything had
+        the chance to fetch one. `build_data` belongs to the interface and is not needed here.
+        """
+        if version != "editable":
+            self.check_artifacts()
 
     def check_artifacts(self) -> None:
         """Fail the build when an artifact of this target is not in the source tree.
