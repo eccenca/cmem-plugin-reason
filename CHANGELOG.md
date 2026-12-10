@@ -34,7 +34,10 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/) and this p
 
 ### Changed
 
-- The reasoner is fetched through the hooks that cmem-plugin-template 10.3.0 added: `BEFORE_BUILD_TASKS` and `BEFORE_CHECK_PYTEST_TASKS` in `TaskfileCustom.yaml` name `tool:reasoner`, and `BEFORE_CHECK_TRIVY_TASKS` names `check:trivy:reasoner`, which scans the jar and its SBOM there instead of in the templated `check:trivy`. `Taskfile.yaml` is now byte for byte the file the template renders, and the pipeline definition carries no edit of this project either, so neither conflicts at the next update.
+- The publish pipeline builds the package with `task build` instead of a bare `uv build`, so it
+  fetches the reasoner jar through `BEFORE_BUILD_TASKS` first. Without it the build hook stopped
+  the release, because the jar is not in git and the workflow never fetched it.
+- The reasoner is fetched through the hooks that cmem-plugin-template 10.3.0 added: `BEFORE_BUILD_TASKS` and `BEFORE_CHECK_PYTEST_TASKS` in `TaskfileCustom.yaml` name `tool:reasoner`, and `BEFORE_CHECK_TRIVY_TASKS` names `check:trivy:reasoner`, which scans the jar and its SBOM there instead of in the templated `check:trivy`. `Taskfile.yaml` is now byte for byte the file the template renders, so it no longer conflicts at the next update.
 - updated template to v10.3.0
 - The tasks of this project that fetch the reasoner (`tool:reasoner`, `tool:reasoner:pins`) and their variables are in `TaskfileCustom.yaml`, which the copier template does not render, instead of in `Taskfile.yaml`, which it does. The dependencies of `check:pytest`, `check:trivy` and `build` on the fetch task stay where they are: a task of the custom file cannot add one to a templated task.
 - The package ships the SBOM of the reasoner jar (`cmem_plugin_reason/reasoner-orchestrator.cdx.json`) next to the jar, instead of keeping it in the project root for the Trivy scan alone. The jar is shaded, so the libraries in it that were published without Maven metadata are only named there, and whoever receives the jar - in the plugin package, in a Docker image - can scan what they run.

@@ -28,7 +28,7 @@ jobs:
           python-version: '3.13'
 
       - name: Build Package
-        run: uv build
+        run: task build
 
       - name: Publish Package
         env:
