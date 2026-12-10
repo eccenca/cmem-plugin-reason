@@ -1,0 +1,123 @@
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Dewey> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Fido> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Flossie> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/vegetarian> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Fluffy> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Fred> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/cat_liker>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/cat_owner>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/pet_owner> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Huey> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Joe> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/dog_liker>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/dog_owner>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/pet_owner> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Kevin> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/pet_owner> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Louie> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Minnie> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/adult>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/grownup>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/old_lady>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/person>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/pet_owner>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/woman> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Q123_ABC> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/vehicle> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Rex> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/pet> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Spike> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/pet> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/The_Guardian> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/newspaper>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/publication> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/The_Sun> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/newspaper>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/publication> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/The_Times> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/newspaper>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/publication> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Tibbs> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/data/Walt> a <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/pet_owner> .
+
+<https://ns.eccenca.com/reasoning/{uuid}/result/> a owl:Ontology ;
+    rdfs:label "Eccenca Reasoning Data - Reasoning Results"@en ;
+    dcterms:source <https://ns.eccenca.com/reasoning/{uuid}/data/>,
+        <https://ns.eccenca.com/reasoning/{uuid}/vocab/> ;
+    rdfs:comment "Reasoning results of data graph <https://ns.eccenca.com/reasoning/{uuid}/data/> with ontology <https://ns.eccenca.com/reasoning/{uuid}/vocab/>"@en .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/bus_driver> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/drives> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/bus> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/driver> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/drives> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/vehicle> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/haulage_truck_driver> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/drives> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/truck> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/lorry_driver> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/drives> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/lorry> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/van_driver> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/drives> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/van> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/white_van_man> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/drives> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/van> ],
+        [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/drives> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/white_thing> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/cat_liker> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/likes> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/cat> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/cat_owner> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/likes> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/cat> ],
+        [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/has_pet> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/dog_liker> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/likes> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/dog> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/dog_owner> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/has_pet> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal> ],
+        [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/likes> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/dog> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/has_pet> a owl:ObjectProperty .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/likes> a owl:ObjectProperty .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/pet_owner> rdfs:subClassOf [ a owl:Restriction ;
+            owl:onProperty <https://ns.eccenca.com/reasoning/{uuid}/vocab/likes> ;
+            owl:someValuesFrom <https://ns.eccenca.com/reasoning/{uuid}/vocab/animal> ] .
+
+<https://ns.eccenca.com/reasoning/{uuid}/vocab/drives> a owl:ObjectProperty .
+

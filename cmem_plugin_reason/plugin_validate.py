@@ -6,7 +6,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from cmem_client.repositories.protocols.import_item import ImportConflictPolicy
 from cmem_plugin_base.dataintegration.client import get_client
 from cmem_plugin_base.dataintegration.context import ExecutionContext, ExecutionReport
 from cmem_plugin_base.dataintegration.description import Icon, Plugin, PluginParameter
@@ -15,33 +14,57 @@ from cmem_plugin_base.dataintegration.parameter.choice import ChoiceParameterTyp
 from cmem_plugin_base.dataintegration.parameter.graph import GraphParameterType
 from cmem_plugin_base.dataintegration.plugins import WorkflowPlugin
 from cmem_plugin_base.dataintegration.ports import FixedNumberOfInputs, FixedSchemaPort
-from cmem_plugin_base.dataintegration.types import BoolParameterType, StringParameterType
-from pathvalidate import is_valid_filepath
+from cmem_plugin_base.dataintegration.types import BoolParameterType, IntParameterType
 
 from cmem_plugin_reason.doc import VALIDATE_DOC
 from cmem_plugin_reason.utils import (
+    CATALOG_FILENAME,
+    DI_DATASET,
     IGNORE_MISSING_IMPORTS_PARAMETER,
     MAX_RAM_PERCENTAGE_DEFAULT,
     MAX_RAM_PERCENTAGE_PARAMETER,
-    REASONERS,
-    VALIDATE_PROFILES_PARAMETER,
-    VALIDATE_REASONER_PARAMETER,
+    ONTOLOGY_GRAPH_IRI_PARAMETER,
+    OWL_ONTOLOGY,
+    RDF_TYPE,
+    RESULT_FILENAME,
+    TIMEOUT_PARAMETER,
+    VOID_DATASET,
+    ReasonerCancelledError,
+    build_annotation_nt,
     cancel_workflow,
     create_xml_catalog_file,
-    fetch_graph,
-    get_file_with_datetime,
+    get_graph_as_file,
     get_output_graph_label,
     is_valid_uri,
-    post_profiles,
+    log_reasoner_warnings,
     post_provenance,
-    robot,
+    raise_on_error,
+    reasoner_orchestrator,
+    resource_parameter_errors,
     send_result,
-    validate_profiles,
+    skolem_args,
+    workflow_cancelled,
 )
 
 LABEL = "Validate OWL consistency"
-OWL_ONTOLOGY = "http://www.w3.org/2002/07/owl#Ontology"
-VOID_DATASET = "http://rdfs.org/ns/void#Dataset"
+
+SKOLEMIZE_DESC = """Only relevant if an output graph is set. Replace the blank nodes of the
+explanation axioms written to the output graph (e.g. for class expressions such as `p some B` or
+inverse properties) with IRIs, so no information is lost if the graph is processed by tools that
+do not keep blank nodes. The IRIs are UUIDs computed from the content and the output graph, so
+re-running the task produces the same IRIs."""
+
+#: Predicate used to annotate the output graph with the validated ontology's OWL 2 profiles.
+VALIDATE_PROFILE_PREDICATE = "https://vocab.eccenca.com/plugin/validate/profile"
+
+VALIDATE_REASONERS = OrderedDict(
+    {
+        "hermit": "HermiT",
+        "jfact": "JFact",
+    }
+)
+
+MD_FILENAME = "mdfile.md"
 
 
 @Plugin(
@@ -51,37 +74,34 @@ VOID_DATASET = "http://rdfs.org/ns/void#Dataset"
     icon=Icon(file_name="file-icons--owl.svg", package=__package__),
     parameters=[
         IGNORE_MISSING_IMPORTS_PARAMETER,
-        PluginParameter(
-            param_type=GraphParameterType(classes=["http://www.w3.org/2002/07/owl#Ontology"]),
-            name="ontology_graph_iri",
-            label="Ontology graph IRI",
-            description="The IRI of the input ontology graph.",
-        ),
+        ONTOLOGY_GRAPH_IRI_PARAMETER,
         MAX_RAM_PERCENTAGE_PARAMETER,
-        VALIDATE_PROFILES_PARAMETER,
-        VALIDATE_REASONER_PARAMETER,
+        TIMEOUT_PARAMETER,
         PluginParameter(
-            param_type=StringParameterType(),
-            name="md_filename",
-            label="Output filename",
-            description="The filename of the Markdown file with the explanation of "
-            "inconsistencies. ⚠️ Existing files will be overwritten.",
-            default_value="",
+            param_type=BoolParameterType(),
+            name="skolemize",
+            label="Replace blank nodes with IRIs",
+            description=SKOLEMIZE_DESC,
+            default_value=False,
+            advanced=True,
         ),
         PluginParameter(
             param_type=GraphParameterType(
                 allow_only_autocompleted_values=False,
-                classes=[
-                    "https://vocab.eccenca.com/di/Dataset",
-                    "http://rdfs.org/ns/void#Dataset",
-                    "http://www.w3.org/2002/07/owl#Ontology",
-                ],
+                classes=[OWL_ONTOLOGY, DI_DATASET, VOID_DATASET],
             ),
             name="output_graph_iri",
             label="Output graph IRI",
-            description="""The IRI of the output graph for the inconsistency validation. ⚠️ Existing
-            graphs will be overwritten.""",
+            description="""Optional IRI of an output graph to annotate with the validation
+            result (label, comment, and a link back to the validated ontology). ⚠️ Existing
+            graphs will be overwritten. Leave empty to skip.""",
             default_value="",
+        ),
+        PluginParameter(
+            param_type=ChoiceParameterType(VALIDATE_REASONERS),
+            name="reasoner",
+            label="Reasoner",
+            description="Reasoner option.",
         ),
         PluginParameter(
             param_type=BoolParameterType(),
@@ -93,12 +113,10 @@ VOID_DATASET = "http://rdfs.org/ns/void#Dataset"
         ),
         PluginParameter(
             param_type=BoolParameterType(),
-            name="output_entities",
-            label="Output entities",
-            description="""Output entities. The plugin outputs the explanation as text in Markdown
-            format on the path "markdown", the ontology IRI on the path "ontology_graph_iri", the
-            reasoner option on the path "reasoner", and, if enabled, the valid OWL2 profiles on the
-            path "valid_profiles".""",
+            name="validate_profile",
+            label="Validate OWL2 profiles",
+            description="""Validate the input ontology against the OWL 2 profiles (Full, DL, EL, QL,
+            RL) and annotate the result.""",
             default_value=False,
         ),
         PluginParameter(
@@ -114,96 +132,163 @@ VOID_DATASET = "http://rdfs.org/ns/void#Dataset"
             label="Mode",
             description="""Mode "inconsistency" generates an explanation for an inconsistent
             ontology. Mode "unsatisfiability" generates explanations for many unsatisfiable classes
-            at once.""",
+            at once; it fails on an inconsistent ontology, where every class is unsatisfiable.""",
             default_value="inconsistency",
+        ),
+        PluginParameter(
+            param_type=IntParameterType(),
+            name="max_explanations",
+            label="Maximum explanations",
+            description="""The maximum number of independent explanations (justifications)
+            generated per inference.""",
+            default_value=1,
+            advanced=True,
         ),
     ],
 )
 class ValidatePlugin(WorkflowPlugin):
     """Validate plugin"""
 
-    def __init__(  # noqa: PLR0912 PLR0913 C901 PLR0917
+    def __init__(  # noqa: PLR0913, PLR0917
         self,
-        ontology_graph_iri: str,
+        ontology_graph_iri: str = "",
         ignore_missing_imports: bool = False,
-        output_graph_iri: str | None = None,
-        output_entities: bool = False,
-        reasoner: str | None = None,
-        md_filename: str = "",
+        reasoner: str = "hermit",
         mode: str = "inconsistency",
+        max_explanations: int = 1,
+        output_graph_iri: str = "",
         validate_profile: bool = False,
         stop_at_inconsistencies: bool = False,
         max_ram_percentage: int = MAX_RAM_PERCENTAGE_DEFAULT,
+        skolemize: bool = False,
+        timeout: int = 0,
     ) -> None:
-        errors = ""
-        if not is_valid_uri(ontology_graph_iri):
-            errors += 'Invalid IRI for parameter "Ontology graph IRI." '
-        if output_graph_iri and not is_valid_uri(output_graph_iri):
-            errors += 'Invalid IRI for parameter "Output graph IRI". '
-        if output_graph_iri and output_graph_iri == ontology_graph_iri:
-            errors += "Output graph IRI cannot be the same as the Ontology graph IRI. "
-        if reasoner not in REASONERS:
-            errors += 'Invalid value for parameter "Reasoner". '
-        if md_filename and not is_valid_filepath(md_filename):
-            errors += 'Invalid filename for parameter "Output filename". '
-        if not output_graph_iri and not md_filename and not output_entities:
-            errors += "No output selected. "
-        if mode not in ("inconsistency", "unsatisfiability"):
-            errors += 'Invalid value for parameter "Mode". '
-        if max_ram_percentage not in range(1, 101):
-            errors += 'Invalid value for parameter "Maximum RAM Percentage". '
-        if errors:
-            raise ValueError(errors[:-1])
         self.ontology_graph_iri = ontology_graph_iri
         self.reasoner = reasoner
-        self.output_graph_iri = output_graph_iri
         self.mode = mode
+        self.max_explanations = max_explanations
+        self.output_graph_iri = output_graph_iri
         self.stop_at_inconsistencies = stop_at_inconsistencies
-        if md_filename:
-            self.md_filename = md_filename
-            self.write_md = True
-        else:
-            self.md_filename = "mdfile.md"
-            self.write_md = False
         self.validate_profile = validate_profile
-        self.output_entities = output_entities
         self.max_ram_percentage = max_ram_percentage
+        self.timeout = timeout
+        self.skolemize = skolemize
         self.ignore_missing_imports = ignore_missing_imports
 
         self.label = LABEL
 
         self.input_ports = FixedNumberOfInputs([])
-        if self.output_entities:
-            self.schema = self.generate_output_schema()
-            self.output_port = FixedSchemaPort(self.schema)
-        else:
-            self.output_port = None
+        self.schema = self.generate_output_schema()
+        self.output_port = FixedSchemaPort(self.schema)
+
+    def validate_parameters(self) -> None:
+        """Validate the parameters, raise a ValueError listing all problems"""
+        errors = ""
+        if not self.ontology_graph_iri:
+            errors += 'Parameter "Ontology graph IRI" must be specified. '
+        elif not is_valid_uri(self.ontology_graph_iri):
+            errors += 'Invalid IRI for parameter "Ontology graph IRI". '
+        if self.reasoner not in VALIDATE_REASONERS:
+            errors += 'Invalid value for parameter "Reasoner". '
+        if self.mode not in ("inconsistency", "unsatisfiability"):
+            errors += 'Invalid value for parameter "Mode". '
+        if self.max_explanations < 1:
+            errors += 'Invalid value for parameter "Maximum explanations". '
+        if self.output_graph_iri and not is_valid_uri(self.output_graph_iri):
+            errors += 'Invalid IRI for parameter "Output graph IRI". '
+        if self.output_graph_iri and self.output_graph_iri == self.ontology_graph_iri:
+            errors += "Output graph IRI cannot be the same as the Ontology graph IRI. "
+        errors += resource_parameter_errors(self.max_ram_percentage, self.timeout)
+        if errors:
+            raise ValueError(errors[:-1])
 
     def generate_output_schema(self) -> EntitySchema:
         """Generate output entity schema."""
-        paths = [EntityPath("markdown"), EntityPath("ontology_graph_iri"), EntityPath("reasoner")]
+        paths = [
+            EntityPath("explanation"),
+            EntityPath("ontology_graph_iri"),
+            EntityPath("reasoner"),
+        ]
         if self.validate_profile:
-            paths.append(EntityPath("valid_profiles"))
+            paths.append(EntityPath("profiles"))
         return EntitySchema(type_uri="validate", paths=paths)
+
+    def build_output_graph_nt(self, label: str, valid_profiles: list[str]) -> str:
+        """Build the N-Triples annotation written to the output graph.
+
+        The shared preamble (type, label, comment, source, created) comes from
+        build_annotation_nt(). The output graph is typed void:Dataset rather than
+        owl:Ontology: it does not hold an ontology of its own, it reports on one (its
+        payload is the explanation axioms, which are deliberately inconsistent). On top of
+        the preamble, the validated ontology is declared an owl:Ontology so the profile
+        statements have a typed subject, and if profiles were validated, each conforming
+        profile is added as a separate VALIDATE_PROFILE_PREDICATE triple on it.
+        """
+        ontology_graph_iri = self.ontology_graph_iri
+        lines = [
+            build_annotation_nt(
+                graph_iri=self.output_graph_iri,
+                label=label,
+                comment=f"Ontology validation of <{ontology_graph_iri}>",
+                sources=[ontology_graph_iri],
+                rdf_type=VOID_DATASET,
+            ).rstrip("\n"),
+            f"<{ontology_graph_iri}> <{RDF_TYPE}> <{OWL_ONTOLOGY}> .",
+        ]
+        lines.extend(
+            f'<{ontology_graph_iri}> <{VALIDATE_PROFILE_PREDICATE}> "{profile}" .'
+            for profile in valid_profiles
+        )
+        return "\n".join(lines) + "\n"
+
+    def validate_profiles(self, graphs: dict) -> list[str]:
+        """Validate OWL2 profiles using the generic (bundled) reasoner jar.
+
+        The reasoner jar checks the whole imports closure (imports resolved via the catalog),
+        so no separate "merge" step is needed. It prints the profiles the ontology conforms to
+        stdout, one per line, in the order Full, DL, EL, QL, RL.
+        """
+        ontology_location = f"{self.temp}/{graphs[self.ontology_graph_iri]}"
+        catalog_location = f"{self.temp}/{CATALOG_FILENAME}"
+        cmd = [
+            "validate-profile",
+            "--input",
+            ontology_location,
+            "--catalog",
+            catalog_location,
+            # the catalog has every import: never fetch one from its IRI
+            "--local-imports-only",
+        ]
+        try:
+            response = reasoner_orchestrator(
+                cmd, self.max_ram_percentage, self.timeout, lambda: workflow_cancelled(self)
+            )
+        except ReasonerCancelledError:
+            # _execute() reports the cancellation
+            return []
+        raise_on_error(response, "Profile validation")
+        log_reasoner_warnings(self, response)
+        return response.stdout.decode().split()
 
     def get_graphs(self, graphs: dict, missing: list) -> None:
         """Get graphs from CMEM"""
         for iri, filename in graphs.items():
             path = Path(self.temp) / filename
             if iri in missing:
+                # keep a placeholder file so the catalog can still reference it
                 path.touch()
                 continue
             self.log.info(f"Fetching graph {iri}.")
-            fetch_graph(self.client, iri, path)
+            get_graph_as_file(self.client, iri, path)
 
     def get_graphs_tree(self) -> tuple[dict, list]:
-        """Get graph import tree. Last item in graph_iris is output_graph_iri which is excluded"""
+        """Get graph import tree."""
         missing = []
         graphs = {}
         if self.ontology_graph_iri not in graphs:
             graphs[self.ontology_graph_iri] = f"{uuid4().hex}.nt"
-            tree = self.client.graph_imports.get_import_tree(self.ontology_graph_iri)
-            for value in tree.tree.values():
+            tree = self.client.graph_imports.get_import_tree(self.ontology_graph_iri).tree
+            for value in tree.values():
                 for iri in value:
                     if iri not in graphs:
                         if iri == self.output_graph_iri:
@@ -222,72 +307,59 @@ class ValidatePlugin(WorkflowPlugin):
     def explain(self, graphs: dict) -> None:
         """Reason"""
         data_location = f"{self.temp}/{graphs[self.ontology_graph_iri]}"
-        label = get_output_graph_label(self, self.ontology_graph_iri, "Validation Result")
-        cmd = (
-            f'explain --input "{data_location}" '
-            f"--reasoner {self.reasoner} -M {self.mode} "
-            f'--explanation "{self.temp}/{self.md_filename}"'
-        )
+        catalog_location = f"{self.temp}/{CATALOG_FILENAME}"
+        cmd = [
+            "explain",
+            "--input",
+            data_location,
+            "--reasoner",
+            self.reasoner,
+            "-M",
+            self.mode,
+            "--max",
+            str(self.max_explanations),
+            "--catalog",
+            catalog_location,
+            # the catalog has every import: never fetch one from its IRI
+            "--local-imports-only",
+            "--explanation",
+            f"{self.temp}/{MD_FILENAME}",
+        ]
         if self.output_graph_iri:
-            cmd += (
-                f' annotate --ontology-iri "{self.output_graph_iri}" '
-                f'--language-annotation rdfs:label "{label}" en '
-                f"--language-annotation rdfs:comment "
-                f'"Ontology validation of <{self.ontology_graph_iri}>" en '
-                f'--link-annotation dc:source "{self.ontology_graph_iri}" '
-                f'--output "{self.temp}/result.ttl"'
+            # Ask the jar to also write the explanation axioms (the justification for the
+            # inconsistency, not the loaded ontology) as N-Triples; write_output_graph()
+            # appends the label/comment/source/profile annotation onto this same file.
+            cmd += ["--output", f"{self.temp}/{RESULT_FILENAME}", "--format", "nt"]
+            if self.skolemize:
+                cmd += skolem_args(self.output_graph_iri)
+        try:
+            response = reasoner_orchestrator(
+                cmd, self.max_ram_percentage, self.timeout, lambda: workflow_cancelled(self)
             )
-        response = robot(cmd, self.max_ram_percentage)
-        if response.returncode != 0:
-            if response.stdout:
-                raise OSError(response.stdout.decode())
-            if response.stderr:
-                raise OSError(response.stderr.decode())
-            raise OSError("ROBOT error")
+        except ReasonerCancelledError:
+            # _execute() reports the cancellation
+            return
+        raise_on_error(response, "Explanation")
+        log_reasoner_warnings(self, response)
 
-    def declare_dataset(self) -> None:
-        """Declare the output graph a void:Dataset instead of the owl:Ontology ROBOT declares it
-
-        The output graph describes the validated ontology, it is not an ontology of its own.
-        """
-        query = f"""
-            DELETE DATA {{
-                GRAPH <{self.output_graph_iri}> {{
-                    <{self.output_graph_iri}> a <{OWL_ONTOLOGY}> .
-                }}
-            }};
-            INSERT DATA {{
-                GRAPH <{self.output_graph_iri}> {{
-                    <{self.output_graph_iri}> a <{VOID_DATASET}> .
-                }}
-            }}
-        """
-        self.client.store.sparql.update(query)
-
-    def make_resource(self, context: ExecutionContext) -> None:
-        """Make MD resource in project"""
-        self.client.files.import_item(
-            path=Path(self.temp) / self.md_filename,
-            key=f"{context.task.project_id()}:{self.md_filename}",
-            on_conflict=ImportConflictPolicy.REPLACE,
+    def write_output_graph(self, valid_profiles: list[str]) -> None:
+        """Append the validation-result annotation onto the explanation axioms explain() wrote."""
+        label = get_output_graph_label(self, self.ontology_graph_iri, "Validation Result")
+        annotations = self.build_output_graph_nt(
+            label,
+            valid_profiles if self.validate_profile else [],
         )
-
-    def add_profiles(self, valid_profiles: list) -> list:
-        """Add profile validation result to output"""
-        with (Path(self.temp) / self.md_filename).open("a", encoding="utf-8") as mdfile:
-            mdfile.write("\n\n\n# Valid Profiles:\n")
-            if valid_profiles:
-                profiles_str = "\n- ".join(valid_profiles)
-                mdfile.write(f"- {profiles_str}\n")
-        if self.output_graph_iri:
-            post_profiles(self, valid_profiles)
-        return valid_profiles
+        path = Path(self.temp) / RESULT_FILENAME
+        with path.open("a", encoding="utf-8") as f:
+            f.write("\n" + annotations)
+        send_result(self.client, self.output_graph_iri, path)
+        post_provenance(self)
 
     def make_entities(self, text: str, valid_profiles: list) -> Entities:
         """Make entities"""
         values = [[text], [self.ontology_graph_iri], [self.reasoner]]
         if self.validate_profile:
-            values.append([",".join(valid_profiles)])
+            values.append(valid_profiles)
         entities = [
             Entity(
                 uri="https://eccenca.com/plugin_validateontology/result",
@@ -306,21 +378,16 @@ class ValidatePlugin(WorkflowPlugin):
         self.explain(graphs)
         if cancel_workflow(self):
             return None
-        if self.output_graph_iri:
-            send_result(self.client, self.output_graph_iri, get_file_with_datetime(self))
-            self.declare_dataset()
-            post_provenance(self)
+        valid_profiles = self.validate_profiles(graphs) if self.validate_profile else []
         if cancel_workflow(self):
             return None
-        valid_profiles = (
-            self.add_profiles(validate_profiles(self, graphs)) if self.validate_profile else []
-        )
-        if cancel_workflow(self):
-            return None
-        if self.write_md:
-            self.make_resource(self.context)
 
-        text = (Path(self.temp) / self.md_filename).read_text()
+        if self.output_graph_iri:
+            self.write_output_graph(valid_profiles)
+            if cancel_workflow(self):
+                return None
+
+        text = (Path(self.temp) / MD_FILENAME).read_text()
         if text.split("\n", 1)[0] != "No explanations found.":
             if self.stop_at_inconsistencies:
                 self.context.report.update(
@@ -341,17 +408,16 @@ class ValidatePlugin(WorkflowPlugin):
                     entity_count=1,
                 )
             )
-        if self.output_entities:
-            return self.make_entities(text, valid_profiles)
-        return None
+        return self.make_entities(text, valid_profiles)
 
-    def execute(self, inputs: Sequence[Entities], context: ExecutionContext) -> Entities | None:  # noqa: ARG002
-        """Execute plugin with temporary directory"""
-        self.context = context
+    def execute(self, inputs: Sequence, context: ExecutionContext) -> Entities | None:  # noqa: ARG002
+        """Execute plugin with a temporary directory"""
+        self.validate_parameters()
         self.client = get_client(context)
         if self.ontology_graph_iri not in self.client.graphs:
             raise ValueError(f"Ontology graph does not exist: {self.ontology_graph_iri}")
 
+        self.context = context
         context.report.update(
             ExecutionReport(
                 operation="validate",

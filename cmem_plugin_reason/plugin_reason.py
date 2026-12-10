@@ -1,6 +1,5 @@
 """Reasoning workflow plugin module"""
 
-import re
 from collections import OrderedDict
 from collections.abc import Sequence
 from pathlib import Path
@@ -10,66 +9,111 @@ from uuid import uuid4
 from cmem_plugin_base.dataintegration.client import get_client
 from cmem_plugin_base.dataintegration.context import ExecutionContext, ExecutionReport
 from cmem_plugin_base.dataintegration.description import Icon, Plugin, PluginParameter
-from cmem_plugin_base.dataintegration.entity import Entities
 from cmem_plugin_base.dataintegration.parameter.choice import ChoiceParameterType
 from cmem_plugin_base.dataintegration.parameter.graph import GraphParameterType
 from cmem_plugin_base.dataintegration.plugins import WorkflowPlugin
 from cmem_plugin_base.dataintegration.ports import FixedNumberOfInputs
-from cmem_plugin_base.dataintegration.types import BoolParameterType, StringParameterType
+from cmem_plugin_base.dataintegration.types import BoolParameterType
 
 from cmem_plugin_reason.doc import REASON_DOC
 from cmem_plugin_reason.utils import (
+    CATALOG_FILENAME,
+    DI_DATASET,
     IGNORE_MISSING_IMPORTS_PARAMETER,
     MAX_RAM_PERCENTAGE_DEFAULT,
     MAX_RAM_PERCENTAGE_PARAMETER,
-    REASON_REASONER_PARAMETER,
-    REASONERS,
-    VALIDATE_PROFILES_PARAMETER,
+    ONTOLOGY_GRAPH_IRI_PARAMETER,
+    OWL_IMPORTS,
+    OWL_ONTOLOGY,
+    RESULT_FILENAME,
+    TIMEOUT_PARAMETER,
+    VOID_DATASET,
+    ReasonerCancelledError,
+    build_annotation_nt,
     cancel_workflow,
     create_xml_catalog_file,
-    fetch_graph,
-    get_file_with_datetime,
+    get_graph_as_file,
     get_output_graph_label,
     is_valid_uri,
-    post_profiles,
+    log_reasoner_warnings,
     post_provenance,
-    robot,
+    raise_on_error,
+    reasoner_orchestrator,
+    resource_parameter_errors,
     send_result,
-    validate_profiles,
+    skolem_args,
+    workflow_cancelled,
 )
 
 LABEL = "Reason"
+
+SKOLEMIZE_DESC = """Replace the blank nodes of the result (e.g. for inferred class expressions
+such as `p some B` or inverse properties) with IRIs, so no information is lost if the result is
+processed by tools that do not keep blank nodes. The IRIs are UUIDs computed from the content and
+the output graph, so re-running the task produces the same IRIs. ⚠️ The result is then no longer
+valid OWL 2 in RDF; tools that read it as an ontology may misinterpret these nodes."""
+
+#: Axiom generators ELK and ELK (EMR) don't support (see their descriptions): with them, the
+#: reasoner gives no axioms, so selecting one is an error.
+NOT_SUPPORTED_BY_ELK = (
+    "disjoint_classes",
+    "equivalent_data_properties",
+    "sub_data_property",
+    "data_property_domain",
+    "property_assertion",
+    "same_individual",
+    "inverse_object_properties",
+    "object_property_range",
+    "object_property_domain",
+)
+
+REASON_REASONERS = OrderedDict(
+    {
+        "elk": "ELK",
+        "elk_emr": "ELK (EMR)",
+        "hermit": "HermiT",
+        "jfact": "JFact",
+        "structural": "Structural Reasoner",
+    }
+)
+
 
 SUBCLASS_DESC = """The reasoner will infer assertions about the hierarchy of classes, i.e.
 `SubClassOf:` statements.\n
 If there are classes `Person`, `Student` and `Professor`, such that `Person DisjointUnionOf:
 Student, Professor` holds, the reasoner will infer `Student SubClassOf: Person`.
+The Structural Reasoner only uses asserted hierarchies, so it does not infer this.
 """
 
-EQUIVALENCE_DESC = """The reasoner will infer assertions about the equivalence of classes, i.e.
-`EquivalentTo:` statements.\n
-If there are classes `Person`, `Student` and `Professor`, such that `Person DisjointUnionOf:
-Student, Professor` holds, the reasoner will infer `Person EquivalentTo: Student and Professor`.
+EQUIVALENCE_DESC = """The reasoner will infer assertions about the equivalence of named classes,
+i.e. `EquivalentTo:` statements. Equivalences to class expressions are not inferred.\n
+If there are classes `Pupil` and `Learner`, such that `Pupil SubClassOf: Learner` and `Learner
+SubClassOf: Pupil` holds, the reasoner will infer `Pupil EquivalentTo: Learner`.
 """
 
 DISJOINT_DESC = """The reasoner will infer assertions about the disjointness of classes, i.e.
 `DisjointClasses:` statements.\n
 If there are classes `Person`, `Student` and `Professor`, such that `Person DisjointUnionOf:
 Student, Professor` holds, the reasoner will infer `DisjointClasses: Student, Professor`.
+**Not supported by ELK or ELK (EMR).**
+The Structural Reasoner only uses asserted hierarchies, so it does not infer this.
 """
 
-# DATA_PROP_CHAR_DESC = """The reasoner will infer characteristics of data properties, i.e.
-# `Characteristics:` statements. For data properties, this only pertains to functionality.\n
-# If there are data properties `identifier` and `enrollmentNumber`, such that `enrollmentNumber
-# SubPropertyOf: identifier` and `identifier Characteristics: Functional` holds, the reasoner will
-# infer `enrollmentNumber Characteristics: Functional`.
-# """
+DATA_PROP_CHAR_DESC = """The reasoner will infer characteristics of data properties, i.e.
+`Characteristics:` statements. For data properties, this only pertains to functionality.\n
+If there are data properties `identifier` and `enrollmentNumber`, such that `enrollmentNumber
+SubPropertyOf: identifier` and `identifier Characteristics: Functional` holds, the reasoner will
+infer `enrollmentNumber Characteristics: Functional`. ELK and ELK (EMR) ignore functional properties
+(they are outside OWL 2 EL), so they do not infer this.
+The Structural Reasoner only uses asserted hierarchies, so it does not infer this.
+"""
 
 DATA_PROP_EQUIV_DESC = """The reasoner will infer axioms about the equivalence of data properties,
  i.e. `EquivalentProperties` statements.\n
 If there are data properties `identifier` and `enrollmentNumber`, such that `enrollmentNumber
 SubPropertyOf: identifier` and `identifier SubPropertyOf: enrollmentNumber` holds, the reasoner
-will infer `Student EquivalentProperties: identifier, enrollmentNumber`.
+will infer `EquivalentProperties: identifier, enrollmentNumber`.
+**Not supported by ELK or ELK (EMR).**
 """
 
 DATA_PROP_SUB_DESC = """The reasoner will infer axioms about the hierarchy of data properties,
@@ -77,6 +121,16 @@ i.e. `SubPropertyOf:` statements.\n
 If there are data properties `identifier`, `studentIdentifier` and `enrollmentNumber`, such that
 `studentIdentifier SubPropertyOf: identifier` and `enrollmentNumber SubPropertyOf:
 studentIdentifier` holds, the reasoner will infer `enrollmentNumber SubPropertyOf: identifier`.
+**Not supported by ELK or ELK (EMR).**
+"""
+
+DATA_PROP_DOMAIN_DESC = """The reasoner will infer axioms about the domains of data properties,
+i.e. `Domain:` statements.\n
+If there are the class `Student` and the data properties `studentNumber` and `enrollmentNumber`,
+such that `studentNumber Domain: Student` and `enrollmentNumber SubPropertyOf: studentNumber`
+holds, the reasoner will infer `enrollmentNumber Domain: Student`.
+**Not supported by ELK or ELK (EMR).**
+The Structural Reasoner does not infer this.
 """
 
 CLASS_ASSERT_DESC = """The reasoner will infer assertions about the classes of individuals, i.e.
@@ -85,37 +139,53 @@ Assume, there are classes `Person`, `Student` and `University` as well as the pr
 `enrolledIn`, such that `Student EquivalentTo: Person and enrolledIn some University` holds. For
 the individual `John` with the assertions `John Types: Person; Facts: enrolledIn
 LeipzigUniversity`, the reasoner will infer `John Types: Student`.
+The Structural Reasoner only uses asserted hierarchies, so it does not infer this.
 """
 
 PROPERTY_ASSERT_DESC = """The reasoner will infer assertions about the properties of individuals,
 i.e. `Facts:` statements.\n
-Assume, there are properties `enrolledIn` and `offers`, such that `enrolled SubPropertyChain:
-enrolledIn o inverse (offers)` holds. For the individuals `John`and `LeipzigUniversity` with the
-assertions `John Facts: enrolledIn KnowledgeRepresentation` and `LeipzigUniversity Facts: offers
-KnowledgeRepresentation`,  the reasoner will infer `John Facts: enrolledIn LeipzigUniversity`.
+Assume, there are properties `enrolled`, `enrolledIn` and `offers`, such that `enrolled
+SubPropertyChain: enrolledIn o inverse (offers)` holds. For the individuals `John` and
+`LeipzigUniversity` with the assertions `John Facts: enrolledIn KnowledgeRepresentation` and
+`LeipzigUniversity Facts: offers KnowledgeRepresentation`, the reasoner will infer `John Facts:
+enrolled LeipzigUniversity`.
+**Not supported by ELK or ELK (EMR).**
+The Structural Reasoner only uses asserted hierarchies, so it does not infer this.
 """
 
-# OBJECT_PROP_CHAR_DESC = """The reasoner will infer characteristics of object properties, i.e.
-# `Characteristics:` statements.\n
-# If there are object properties `enrolledIn` and `studentOf`, such that `enrolledIn
-# SubPropertyOf: studentOf` and `enrolledIn Characteristics: Functional` holds, the reasoner will
-# infer `studentOf Characteristics: Functional`. **Note: this inference does neither work in JFact
-# nor in HermiT!**
-# """
+SAME_INDIVIDUAL_DESC = """The reasoner will infer which individuals are the same, i.e.
+`SameAs:` statements (`owl:sameAs`).\n
+If there is the object property `hasEmail` with `hasEmail Characteristics: InverseFunctional`,
+and the individuals `anna` and `annaSmith` with the assertions `anna Facts: hasEmail mail1` and
+`annaSmith Facts: hasEmail mail1`, the reasoner will infer `anna SameAs: annaSmith`.
+**Not supported by ELK or ELK (EMR).**
+The Structural Reasoner does not infer this.
+"""
+
+OBJECT_PROP_CHAR_DESC = """The reasoner will infer characteristics of object properties, i.e.
+`Characteristics:` statements.\n
+If there are object properties `enrolledIn` and `studentOf`, such that `enrolledIn
+SubPropertyOf: studentOf` and `studentOf Characteristics: Functional` holds, the reasoner will
+infer `enrolledIn Characteristics: Functional`. ELK and ELK (EMR) ignore functional properties
+(they are outside OWL 2 EL), so they do not infer this.
+The Structural Reasoner only uses asserted hierarchies, so it does not infer this.
+"""
 
 OBJECT_PROP_EQUIV_DESC = """The reasoner will infer assertions about the equivalence of object
 properties, i.e. `EquivalentTo:` statements.\n
 If there are object properties `hasAlternativeLecture` and `hasSameTopicAs`, such that
 `hasAlternativeLecture Characteristics: Symmetric` and `hasSameTopicAs InverseOf:
 hasAlternativeLecture` holds, the reasoner will infer `EquivalentProperties:
-hasAlternativeLecture, hasSameTopicAs`.
+hasAlternativeLecture, hasSameTopicAs`. ELK and ELK (EMR) ignore symmetric and inverse
+properties (they are outside OWL 2 EL), so they do not infer this.
 """
 
 OBJECT_PROP_SUB_DESC = """The reasoner will infer axioms about the inclusion of object properties,
 i.e. `SubPropertyOf:` statements.\n
 If there are object properties `enrolledIn`, `studentOf` and `hasStudent`, such that `enrolledIn
 SubPropertyOf: studentOf` and `enrolledIn InverseOf: hasStudent` holds, the reasoner will infer
-`hasStudent SubPropertyOf: inverse (studentOf)`.
+`hasStudent SubPropertyOf: inverse (studentOf)`. ELK and ELK (EMR) ignore inverse properties
+(they are outside OWL 2 EL), so they do not infer this.
 """
 
 OBJECT_PROP_INV_DESC = """The reasoner will infer axioms about the inversion about object
@@ -123,6 +193,7 @@ properties, i.e. `InverseOf:` statements.\n
 If there is a object property `hasAlternativeLecture`, such that `hasAlternativeLecture
 Characteristics: Symmetric` holds, the reasoner will infer `hasAlternativeLecture InverseOf:
 hasAlternativeLecture`.
+**Not supported by ELK or ELK (EMR).**
 """
 
 OBJECT_PROP_RANGE_DESC = """The reasoner will infer axioms about the ranges of object properties,
@@ -130,6 +201,8 @@ i.e. `Range:` statements.\n
 If there are classes `Student` and `Lecture` as wells as object properties `hasStudent` and
 `enrolledIn`, such that `hasStudent Range: Student and enrolledIn some Lecture` holds, the
 reasoner will infer `hasStudent Range: Student`.
+**Not supported by ELK or ELK (EMR).**
+The Structural Reasoner only uses asserted hierarchies, so it does not infer this.
 """
 
 OBJECT_PROP_DOMAIN_DESC = """The reasoner will infer axioms about the domains of object
@@ -138,7 +211,164 @@ If there are classes `Person`, `Student` and `Professor` as wells as the object 
 `hasRoleIn`, such that `Professor SubClassOf: Person`, `Student SubClassOf: Person` and
 `hasRoleIn Domain: Professor or Student` holds, the reasoner will infer `hasRoleIn Domain:
 Person`.
+**Not supported by ELK or ELK (EMR).**
+The Structural Reasoner only uses asserted hierarchies, so it does not infer this.
 """
+
+
+#: The parameters of the Reason plugin. Kept here, not only in the @Plugin description: at
+#: execution time DataIntegration's plugin discovery may have emptied Plugin.plugins.
+REASON_PARAMETERS = [
+    IGNORE_MISSING_IMPORTS_PARAMETER,
+    ONTOLOGY_GRAPH_IRI_PARAMETER,
+    MAX_RAM_PERCENTAGE_PARAMETER,
+    TIMEOUT_PARAMETER,
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="skolemize",
+        label="Replace blank nodes with IRIs",
+        description=SKOLEMIZE_DESC,
+        default_value=False,
+        advanced=True,
+    ),
+    PluginParameter(
+        param_type=ChoiceParameterType(REASON_REASONERS),
+        name="reasoner",
+        label="Reasoner",
+        description="""Reasoner option. ELK and ELK (EMR) are limited to OWL 2 EL and support
+        fewer axiom generators; the Structural Reasoner only uses asserted hierarchies. JFact lacks
+        some reasoning HermiT has (e.g. keys). See the documentation for details.""",
+    ),
+    PluginParameter(
+        param_type=GraphParameterType(classes=[OWL_ONTOLOGY, DI_DATASET, VOID_DATASET]),
+        name="data_graph_iri",
+        label="Data graph IRI",
+        description="""The IRI of the input data graph. At least one of data graph and
+        ontology graph must be specified.""",
+    ),
+    PluginParameter(
+        param_type=GraphParameterType(
+            allow_only_autocompleted_values=False,
+            classes=[OWL_ONTOLOGY],
+        ),
+        name="output_graph_iri",
+        label="Output graph IRI",
+        description="""The IRI of the output graph for the reasoning result. ⚠️ Existing graphs
+        will be overwritten.""",
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="sub_class",
+        label="Class inclusion (rdfs:subClassOf)",
+        description=SUBCLASS_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="equivalent_class",
+        label="Class equivalence (owl:equivalentClass)",
+        description=EQUIVALENCE_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="disjoint_classes",
+        label="Class disjointness (owl:disjointWith)",
+        description=DISJOINT_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="data_property_characteristic",
+        label="Data property characteristics",
+        description=DATA_PROP_CHAR_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="equivalent_data_properties",
+        label="Data property equivalence (owl:equivalentProperty)",
+        description=DATA_PROP_EQUIV_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="sub_data_property",
+        label="Data property inclusion (rdfs:subPropertyOf)",
+        description=DATA_PROP_SUB_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="data_property_domain",
+        label="Data property domains (rdfs:domain)",
+        description=DATA_PROP_DOMAIN_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="class_assertion",
+        label="Individual class assertions (rdf:type)",
+        description=CLASS_ASSERT_DESC,
+        default_value=True,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="property_assertion",
+        label="Individual property assertions",
+        description=PROPERTY_ASSERT_DESC,
+        default_value=True,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="same_individual",
+        label="Same individuals (owl:sameAs)",
+        description=SAME_INDIVIDUAL_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="equivalent_object_property",
+        label="Object property equivalence (owl:equivalentProperty)",
+        description=OBJECT_PROP_EQUIV_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="inverse_object_properties",
+        label="Object property inversion (owl:inverseOf)",
+        description=OBJECT_PROP_INV_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="object_property_characteristic",
+        label="Object property characteristics",
+        description=OBJECT_PROP_CHAR_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="sub_object_property",
+        label="Object property inclusion (rdfs:subPropertyOf)",
+        description=OBJECT_PROP_SUB_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="object_property_range",
+        label="Object property ranges (rdfs:range)",
+        description=OBJECT_PROP_RANGE_DESC,
+        default_value=False,
+    ),
+    PluginParameter(
+        param_type=BoolParameterType(),
+        name="object_property_domain",
+        label="Object property domains (rdfs:domain)",
+        description=OBJECT_PROP_DOMAIN_DESC,
+        default_value=False,
+    ),
+]
 
 
 @Plugin(
@@ -146,163 +376,7 @@ Person`.
     icon=Icon(file_name="fluent--brain-circuit-24-regular.svg", package=__package__),
     description="Performs OWL reasoning.",
     documentation=REASON_DOC,
-    parameters=[
-        IGNORE_MISSING_IMPORTS_PARAMETER,
-        PluginParameter(
-            param_type=GraphParameterType(classes=["http://www.w3.org/2002/07/owl#Ontology"]),
-            name="ontology_graph_iri",
-            label="Ontology graph IRI",
-            description="""The IRI of the input ontology graph. At least one of data graph and
-            ontology graph must be specified.""",
-        ),
-        VALIDATE_PROFILES_PARAMETER,
-        REASON_REASONER_PARAMETER,
-        MAX_RAM_PERCENTAGE_PARAMETER,
-        PluginParameter(
-            param_type=GraphParameterType(
-                classes=[
-                    "http://www.w3.org/2002/07/owl#Ontology",
-                    "https://vocab.eccenca.com/di/Dataset",
-                    "http://rdfs.org/ns/void#Dataset",
-                ]
-            ),
-            name="data_graph_iri",
-            label="Data graph IRI",
-            description="""The IRI of the input data graph. At least one of data graph and
-            ontology graph must be specified.""",
-        ),
-        PluginParameter(
-            param_type=GraphParameterType(
-                allow_only_autocompleted_values=False,
-                classes=["http://www.w3.org/2002/07/owl#Ontology"],
-            ),
-            name="output_graph_iri",
-            label="Output graph IRI",
-            description="""The IRI of the output graph for the reasoning result. ⚠️ Existing graphs
-            will be overwritten.""",
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="sub_class",
-            label="Class inclusion (rdfs:subClassOf)",
-            description=SUBCLASS_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="equivalent_class",
-            label="Class equivalence (owl:equivalentClass)",
-            description=EQUIVALENCE_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="disjoint_classes",
-            label="Class disjointness (owl:disjointWith)",
-            description=DISJOINT_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="equivalent_data_properties",
-            label="Data property equivalence (owl:equivalentProperty)",
-            description=DATA_PROP_EQUIV_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="sub_data_property",
-            label="Data property inclusion (rdfs:subPropertyOf)",
-            description=DATA_PROP_SUB_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="class_assertion",
-            label="Individual class assertions (rdf:type)",
-            description=CLASS_ASSERT_DESC,
-            default_value=True,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="property_assertion",
-            label="Individual property assertions",
-            description=PROPERTY_ASSERT_DESC,
-            default_value=True,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="equivalent_object_property",
-            label="Object property equivalence (owl:equivalentProperty)",
-            description=OBJECT_PROP_EQUIV_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="inverse_object_properties",
-            label="Object property inversion (owl:inverseOf)",
-            description=OBJECT_PROP_INV_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="sub_object_property",
-            label="Object property inclusion (rdfs:subPropertyOf)",
-            description=OBJECT_PROP_SUB_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="object_property_range",
-            label="Object property ranges (rdfs:range)",
-            description=OBJECT_PROP_RANGE_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="object_property_domain",
-            label="Object property domains (rdfs:domain)",
-            description=OBJECT_PROP_DOMAIN_DESC,
-            default_value=False,
-        ),
-        PluginParameter(
-            param_type=BoolParameterType(),
-            name="input_profiles",
-            label="Process valid OWL profiles from input",
-            description="""If enabled along with the "Validate OWL2 profiles" parameter, the valid
-            profiles, ontology IRI and reasoner option is taken from the config port input
-            (parameters "valid_profiles", "ontology_graph_iri" and "reasoner") and the OWL2 profiles
-            validation is not done in the plugin. The valid profiles input is a comma-separated
-            string (e.g. "Full,DL", ).""",
-            default_value=False,
-            advanced=True,
-        ),
-        PluginParameter(
-            param_type=ChoiceParameterType(
-                OrderedDict(
-                    {
-                        "none": "Do not add import statement",
-                        "import_ontology": "Import ontology graph into output graph",
-                        "import_result": "Import output graph into ontology graph",
-                    }
-                )
-            ),
-            name="imports",
-            label="Output graph import",
-            description="""Add the triple <output_graph_iri> owl:imports <ontology_graph_iri> to the
-            output graph or add the triple <ontology_graph_iri> owl:imports <output_graph_iri> to
-            the ontology graph. Needs an ontology graph.""",
-            default_value="none",
-        ),
-        PluginParameter(
-            param_type=StringParameterType(),
-            name="valid_profiles",
-            label="Valid OWL2 profiles",
-            description="Valid OWL2 profiles for the processed ontology.",
-            default_value="",
-            visible=False,
-        ),
-    ],
+    parameters=REASON_PARAMETERS,
 )
 class ReasonPlugin(WorkflowPlugin):
     """Reason plugin"""
@@ -311,109 +385,63 @@ class ReasonPlugin(WorkflowPlugin):
         self,
         data_graph_iri: str = "",
         ontology_graph_iri: str = "",
+        output_graph_iri: str = "",
         ignore_missing_imports: bool = False,
-        output_graph_iri: str | None = None,
-        reasoner: str | None = None,
+        reasoner: str = "hermit",
         class_assertion: bool = True,
         property_assertion: bool = True,
         sub_class: bool = False,
         equivalent_class: bool = False,
         disjoint_classes: bool = False,
+        data_property_characteristic: bool = False,
         sub_object_property: bool = False,
         equivalent_object_property: bool = False,
         object_property_domain: bool = False,
         object_property_range: bool = False,
+        object_property_characteristic: bool = False,
         inverse_object_properties: bool = False,
         sub_data_property: bool = False,
         equivalent_data_properties: bool = False,
-        validate_profile: bool = False,
-        imports: str = "none",
-        input_profiles: bool = False,
+        data_property_domain: bool = False,
+        same_individual: bool = False,
         max_ram_percentage: int = MAX_RAM_PERCENTAGE_DEFAULT,
-        valid_profiles: str = "",
+        skolemize: bool = False,
+        timeout: int = 0,
     ) -> None:
+        #: Keyed by parameter name; camel_case() turns a key into the reasoner's generator name.
         self.axioms = {
-            "SubClass": sub_class,
-            "EquivalentClass": equivalent_class,
-            "DisjointClasses": disjoint_classes,
-            "EquivalentDataProperties": equivalent_data_properties,
-            "SubDataProperty": sub_data_property,
-            "ClassAssertion": class_assertion,
-            "PropertyAssertion": property_assertion,
-            "EquivalentObjectProperty": equivalent_object_property,
-            "InverseObjectProperties": inverse_object_properties,
-            "SubObjectProperty": sub_object_property,
-            "ObjectPropertyRange": object_property_range,
-            "ObjectPropertyDomain": object_property_domain,
+            "sub_class": sub_class,
+            "equivalent_class": equivalent_class,
+            "disjoint_classes": disjoint_classes,
+            "data_property_characteristic": data_property_characteristic,
+            "equivalent_data_properties": equivalent_data_properties,
+            "sub_data_property": sub_data_property,
+            "data_property_domain": data_property_domain,
+            "class_assertion": class_assertion,
+            "property_assertion": property_assertion,
+            "same_individual": same_individual,
+            "equivalent_object_property": equivalent_object_property,
+            "inverse_object_properties": inverse_object_properties,
+            "object_property_characteristic": object_property_characteristic,
+            "sub_object_property": sub_object_property,
+            "object_property_range": object_property_range,
+            "object_property_domain": object_property_domain,
         }
-        errors = self.graph_parameter_errors(
-            data_graph_iri, ontology_graph_iri, output_graph_iri, imports, validate_profile
-        )
-        if reasoner not in REASONERS:
-            errors += 'Invalid value for parameter "Reasoner". '
-        if True not in self.axioms.values():
-            errors += "No axiom generator selected. "
-        if (
-            input_profiles
-            and valid_profiles
-            and not set(valid_profiles.lower().split(",")).issubset(
-                ["full", "dl", "el", "ql", "rl"]
-            )
-        ):
-            errors += "Invalid value for valid profiles input. "
-        if max_ram_percentage not in range(1, 101):
-            errors += 'Invalid value for parameter "Maximum RAM Percentage". '
-        if errors:
-            raise ValueError(errors[:-1])
-
         self.data_graph_iri = data_graph_iri
         self.ontology_graph_iri = ontology_graph_iri
         self.output_graph_iri = output_graph_iri
         self.reasoner = reasoner
-        self.validate_profile = validate_profile
-        self.imports = imports
-        self.input_profiles = input_profiles
         self.max_ram_percentage = max_ram_percentage
-        self.valid_profiles = valid_profiles
+        self.timeout = timeout
         self.ignore_missing_imports = ignore_missing_imports
-
-        for k, v in self.axioms.items():
-            self.__dict__[self.underscore(k)] = v
-
-        self.data_imports_ontology = False
-
+        self.skolemize = skolemize
         self.label = LABEL
+
+        # expose the axiom generators as attributes too, so post_provenance() records them
+        self.__dict__.update(self.axioms)
 
         self.input_ports = FixedNumberOfInputs([])
         self.output_port = None
-
-    @staticmethod
-    def graph_parameter_errors(
-        data_graph_iri: str,
-        ontology_graph_iri: str,
-        output_graph_iri: str | None,
-        imports: str,
-        validate_profile: bool,
-    ) -> str:
-        """Check the graph parameters; only one of data graph and ontology graph is needed"""
-        errors = ""
-        if not data_graph_iri and not ontology_graph_iri:
-            errors += "At least one of data graph IRI and ontology graph IRI must be specified. "
-        if data_graph_iri and not is_valid_uri(data_graph_iri):
-            errors += 'Invalid IRI for parameter "Data graph IRI". '
-        if ontology_graph_iri and not is_valid_uri(ontology_graph_iri):
-            errors += 'Invalid IRI for parameter "Ontology graph IRI". '
-        if not is_valid_uri(output_graph_iri):
-            errors += 'Invalid IRI for parameter "Result graph IRI". '
-        if data_graph_iri and output_graph_iri == data_graph_iri:
-            errors += "Result graph IRI cannot be the same as the data graph IRI. "
-        if ontology_graph_iri and output_graph_iri == ontology_graph_iri:
-            errors += "Result graph IRI cannot be the same as the ontology graph IRI. "
-        if imports != "none" and not ontology_graph_iri:
-            errors += 'Parameter "Output graph import" needs an ontology graph IRI. '
-        if validate_profile and not ontology_graph_iri:
-            errors += 'Parameter "Validate OWL2 profiles" needs an ontology graph IRI. '
-        return errors
 
     @property
     def input_graph_iris(self) -> list[str]:
@@ -422,7 +450,7 @@ class ReasonPlugin(WorkflowPlugin):
 
     @property
     def main_graph_iri(self) -> str:
-        """The graph passed to ROBOT; with two different inputs, the data graph"""
+        """The graph passed to the reasoner; with two different inputs, the data graph"""
         return self.input_graph_iris[0]
 
     @property
@@ -430,45 +458,81 @@ class ReasonPlugin(WorkflowPlugin):
         """Whether two different input graphs are given, so the data graph imports the ontology"""
         return len(self.input_graph_iris) > 1
 
+    def graph_parameter_errors(self) -> str:
+        """Check the graph IRI parameters, return the problems found"""
+        errors = ""
+        if not self.input_graph_iris:
+            errors += "At least one of data graph IRI and ontology graph IRI must be specified. "
+        if not self.output_graph_iri:
+            errors += 'Parameter "Output graph IRI" must be specified. '
+        graph_parameters = {
+            "Data graph IRI": self.data_graph_iri,
+            "Ontology graph IRI": self.ontology_graph_iri,
+            "Output graph IRI": self.output_graph_iri,
+        }
+        for label, iri in graph_parameters.items():
+            if iri and not is_valid_uri(iri):
+                errors += f'Invalid IRI for parameter "{label}". '
+        if self.output_graph_iri and self.output_graph_iri == self.data_graph_iri:
+            errors += "Output graph IRI cannot be the same as the data graph IRI. "
+        if self.output_graph_iri and self.output_graph_iri == self.ontology_graph_iri:
+            errors += "Output graph IRI cannot be the same as the ontology graph IRI. "
+        return errors
+
+    def validate_parameters(self) -> None:
+        """Validate the parameters, raise a ValueError listing all problems"""
+        errors = self.graph_parameter_errors()
+        if self.reasoner not in REASON_REASONERS:
+            errors += 'Invalid value for parameter "Reasoner". '
+        if True not in self.axioms.values():
+            errors += "No axiom generator selected. "
+        if self.reasoner in ("elk", "elk_emr"):
+            unsupported = [self.parameter_label(k) for k in NOT_SUPPORTED_BY_ELK if self.axioms[k]]
+            if unsupported:
+                errors += (
+                    f"{REASON_REASONERS[self.reasoner]} does not support these axiom generators: "
+                    f"{', '.join(unsupported)}. "
+                )
+        errors += resource_parameter_errors(self.max_ram_percentage, self.timeout)
+        if errors:
+            raise ValueError(errors[:-1])
+
     @staticmethod
-    def underscore(word: str) -> str:
-        """Make an underscored, lowercase form from the expression in the string"""
-        word = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", word)
-        word = re.sub(r"([a-z\d])([A-Z])", r"\1_\2", word)
-        word = word.replace("-", "_")
-        return word.lower()
+    def parameter_label(name: str) -> str:
+        """Get the label of a parameter, as the task's form shows it"""
+        return next((p.label for p in REASON_PARAMETERS if p.name == name), name)
+
+    @staticmethod
+    def camel_case(word: str) -> str:
+        """Make an upper camel case axiom generator name from an underscored parameter name"""
+        return "".join(part.title() for part in word.split("_"))
 
     def get_graphs(self, graphs: dict, missing: list) -> None:
         """Get graphs from CMEM"""
         for iri, filename in graphs.items():
             path = Path(self.temp) / filename
             if iri in missing:
+                # keep a placeholder file so the catalog can still reference it
                 path.touch()
                 continue
             self.log.info(f"Fetching graph {iri}.")
-            fetch_graph(self.client, iri, path)
+            get_graph_as_file(self.client, iri, path)
             if iri == self.data_graph_iri and self.two_inputs:
                 with path.open("a", encoding="utf-8") as file:
-                    file.write(
-                        f"\n<{iri}> "
-                        "<http://www.w3.org/2002/07/owl#imports> "
-                        f"<{self.ontology_graph_iri}> ."
-                    )
+                    file.write(f"\n<{iri}> <{OWL_IMPORTS}> <{self.ontology_graph_iri}> .")
 
-    def get_graphs_tree(self) -> tuple[dict, list]:  # noqa: C901
+    def get_graphs_tree(self) -> tuple[dict, list]:
         """Get graph import tree. Last item in graph_iris is output_graph_iri which is excluded"""
         missing = []
         graphs = {}
         for graph_iri in self.input_graph_iris:
             if graph_iri not in graphs:
                 graphs[graph_iri] = f"{uuid4().hex}.nt"
-                tree = self.client.graph_imports.get_import_tree(graph_iri)
-                for value in tree.tree.values():
+                tree = self.client.graph_imports.get_import_tree(graph_iri).tree
+                for value in tree.values():
                     for iri in value:
                         if iri not in graphs:
-                            if iri == self.ontology_graph_iri:
-                                self.data_imports_ontology = True
-                            elif iri == self.output_graph_iri:
+                            if iri == self.output_graph_iri:
                                 raise ImportError("Input graph imports output graph.")
                             if iri not in self.client.graphs:
                                 missing.append(iri)
@@ -483,81 +547,69 @@ class ReasonPlugin(WorkflowPlugin):
 
     def reason(self, graphs: dict) -> None:
         """Reason"""
-        axioms = " ".join(k for k, v in self.axioms.items() if v)
+        axioms = " ".join(self.camel_case(k) for k, v in self.axioms.items() if v)
         data_location = f"{self.temp}/{graphs[self.main_graph_iri]}"
+        catalog_location = f"{self.temp}/{CATALOG_FILENAME}"
+        result_path = f"{self.temp}/{RESULT_FILENAME}"
         label = get_output_graph_label(self, self.main_graph_iri, "Reasoning Results")
-        sources = " ".join(f'--link-annotation dc:source "{iri}"' for iri in self.input_graph_iris)
-        cmd = (
-            f'reason --input "{data_location}" '
-            f"--reasoner {self.reasoner} "
-            f'--axiom-generators "{axioms}" '
-            f"--include-indirect true "
-            f"--exclude-duplicate-axioms true "
-            f"--exclude-owl-thing true "
-            f"--exclude-tautologies all "
-            f"--exclude-external-entities "
-            f"reduce --reasoner {self.reasoner} "
-            f'unmerge --input "{data_location}" '
-            f'annotate --ontology-iri "{self.output_graph_iri}" '
-            f"--remove-annotations "
-            f'--language-annotation rdfs:label "{label}" en '
-            f'--language-annotation rdfs:comment "{self.result_comment()}" en '
-            f"{sources} "
-            f'--output "{self.temp}/result.ttl"'
+
+        cmd = [
+            "reason",
+            "--input",
+            data_location,
+            "--reasoner",
+            self.reasoner,
+            "--axiom-generators",
+            axioms,
+            "--include-indirect",
+            "true",
+            "--exclude-duplicate-axioms",
+            "true",
+            "--exclude-owl-thing",
+            "true",
+            "--exclude-tautologies",
+            "all",
+            "--exclude-external-entities",
+            "--catalog",
+            catalog_location,
+            # the catalog has every import: never fetch one from its IRI
+            "--local-imports-only",
+            "--output",
+            result_path,
+            "--reduce",
+        ]
+        if self.skolemize:
+            cmd += skolem_args(self.output_graph_iri)
+        try:
+            response = reasoner_orchestrator(
+                cmd, self.max_ram_percentage, self.timeout, lambda: workflow_cancelled(self)
+            )
+        except ReasonerCancelledError:
+            # _execute() reports the cancellation
+            return
+        raise_on_error(response, "Reasoning")
+        log_reasoner_warnings(self, response)
+
+        # Append annotation triples to the output file
+        annotations = build_annotation_nt(
+            graph_iri=self.output_graph_iri,
+            label=label,
+            comment=self.result_comment(),
+            sources=self.input_graph_iris,
+            rdf_type=OWL_ONTOLOGY,
         )
-        response = robot(cmd, self.max_ram_percentage)
-        if response.returncode != 0:
-            if response.stdout:
-                raise OSError(response.stdout.decode())
-            if response.stderr:
-                raise OSError(response.stderr.decode())
-            raise OSError("ROBOT error")
+        with Path(result_path).open("a", encoding="utf-8") as f:
+            f.write("\n" + annotations)
 
     def result_comment(self) -> str:
         """Describe the input graphs of the reasoning result"""
         if self.two_inputs:
             return (
-                f"Reasoning results of data graph <{self.data_graph_iri}> with ontology "
-                f"<{self.ontology_graph_iri}>"
+                f"Reasoning results of data graph <{self.data_graph_iri}> "
+                f"with ontology <{self.ontology_graph_iri}>"
             )
         # one graph, whichever field it is in: its role is not known
         return f"Reasoning results of graph <{self.main_graph_iri}>"
-
-    def add_ontology_import(self) -> None:
-        """Add ontology graph import to output graph"""
-        query = f"""
-            INSERT DATA {{
-                GRAPH <{self.output_graph_iri}> {{
-                    <{self.output_graph_iri}> <http://www.w3.org/2002/07/owl#imports>
-                        <{self.ontology_graph_iri}>
-                }}
-            }}
-        """
-        self.client.store.sparql.update(query)
-
-    def add_result_import(self) -> None:
-        """Add result graph import to ontology graph"""
-        query = f"""
-            INSERT DATA {{
-                GRAPH <{self.ontology_graph_iri}> {{
-                    <{self.ontology_graph_iri}> <http://www.w3.org/2002/07/owl#imports>
-                        <{self.output_graph_iri}>
-                }}
-            }}
-        """
-        self.client.store.sparql.update(query)
-
-    def remove_ontology_import(self) -> None:
-        """Remove ontology graph import from output graph"""
-        query = f"""
-            DELETE DATA {{
-                GRAPH <{self.output_graph_iri}> {{
-                    <{self.output_graph_iri}> <http://www.w3.org/2002/07/owl#imports>
-                        <{self.ontology_graph_iri}>
-                }}
-            }}
-        """
-        self.client.store.sparql.update(query)
 
     def _execute(self) -> None:
         """`Execute plugin"""
@@ -569,22 +621,8 @@ class ReasonPlugin(WorkflowPlugin):
         self.reason(graphs)
         if cancel_workflow(self):
             return
-        send_result(self.client, self.output_graph_iri, get_file_with_datetime(self))
-        if self.validate_profile:
-            if self.input_profiles:
-                valid_profiles = self.valid_profiles.split(",")
-            else:
-                valid_profiles = validate_profiles(self, graphs)
-            post_profiles(self, valid_profiles)
+        send_result(self.client, self.output_graph_iri, Path(self.temp) / RESULT_FILENAME)
         post_provenance(self)
-
-        if self.imports == "import_result":
-            self.add_result_import()
-        if self.imports == "import_ontology" and not self.two_inputs:
-            # with two inputs, the import added to the data graph is carried into the output
-            self.add_ontology_import()
-        if self.two_inputs and self.imports != "import_ontology" and not self.data_imports_ontology:
-            self.remove_ontology_import()
 
         self.context.report.update(
             ExecutionReport(
@@ -594,14 +632,15 @@ class ReasonPlugin(WorkflowPlugin):
             )
         )
 
-    def execute(self, inputs: Sequence[Entities], context: ExecutionContext) -> None:  # noqa: ARG002
+    def execute(self, inputs: Sequence, context: ExecutionContext) -> None:  # noqa: ARG002
         """Execute plugin with temporary directory"""
-        self.context = context
+        self.validate_parameters()
         self.client = get_client(context)
         not_exist = [iri for iri in self.input_graph_iris if iri not in self.client.graphs]
         if not_exist:
             raise ValueError(f"Graphs do not exist: {', '.join(not_exist)}")
 
+        self.context = context
         context.report.update(
             ExecutionReport(
                 operation="reason",
@@ -609,5 +648,6 @@ class ReasonPlugin(WorkflowPlugin):
                 entity_count=0,
             )
         )
+
         with TemporaryDirectory() as self.temp:
             self._execute()
